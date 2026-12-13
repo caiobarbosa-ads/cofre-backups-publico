@@ -43,7 +43,7 @@ Sem Node, use `openssl rand -hex 32`.
 ### Opção 1: Docker Compose
 
 ```bash
-git clone https://github.com/caiobarbosa-ads/cofre-de-backups.git cofre-backups
+git clone https://github.com/caiobarbosa-ads/cofre-backups-publico.git cofre-backups
 cd cofre-backups
 cp .env.example .env
 ```
