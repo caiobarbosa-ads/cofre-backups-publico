@@ -6,3 +6,5 @@ test
 *.md
 docker-compose.yml
 LICENSE
+acessos.md
+.env.*
