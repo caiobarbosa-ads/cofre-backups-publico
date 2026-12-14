@@ -2,7 +2,7 @@
 
 [English](README.md) · **Português** · [Español](README.es.md)
 
-[![Testes](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml/badge.svg)](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml)
+[![Testes](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 
 ![Painel do Cofre de Backups com a lista de clientes, alertas e uso do disco](docs/img/pt/painel.png)

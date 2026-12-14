@@ -2,7 +2,14 @@ name: Testes
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# Um envio novo na mesma branch substitui a rodada antiga, que ainda estava rodando.
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -10,30 +17,37 @@ permissions:
 jobs:
   # Testes e ponta a ponta com o Node direto, em Linux e Windows (instalação sem Docker).
   node:
-    name: Node ${{ matrix.node }} · ${{ matrix.os }}
+    name: Node ${{ matrix.node }} · ${{ matrix.sistema }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         node: [22, 24]
+        include:
+          - os: ubuntu-latest
+            sistema: Linux
+          - os: windows-latest
+            sistema: Windows
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
-      - run: npm test
-      - run: npm run e2e
+      - name: Testes unitários
+        run: npm test
+      - name: Ponta a ponta com o servidor real
+        run: npm run e2e
       - name: Carga e internet ruim (15 sistemas, conexão caindo, arquivo de 1 GB)
         run: npm run carga
 
   # A instalação do README (Docker Compose) e o ponta a ponta contra a imagem Docker.
   docker:
-    name: Docker
+    name: Docker Compose
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -64,7 +78,8 @@ jobs:
       - name: Fotos do painel nos três idiomas
         run: npm run screenshots
 
-      - uses: actions/upload-artifact@v5
+      - name: Guarda as fotos do painel
+        uses: actions/upload-artifact@v7
         with:
           name: fotos-do-painel
           path: docs/img/
@@ -72,34 +87,44 @@ jobs:
   # O painel usado de verdade em Chromium, Firefox e WebKit (o motor do Safari), com checagem de acessibilidade.
   # O Playwright só é instalado aqui: o projeto continua sem dependências.
   navegadores:
-    name: Navegadores
+    name: Navegadores · Chromium, Firefox e WebKit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm i --no-save --no-audit --no-fund playwright@1 axe-core@4
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run navegadores
+      - name: Instala o Playwright e o axe-core (só para o teste)
+        run: npm i --no-save --no-audit --no-fund playwright@1 axe-core@4
+      - name: Instala os navegadores
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Painel no computador e no celular, com acessibilidade
+        run: npm run navegadores
 
   # Ponta a ponta pela internet "de verdade": HTTPS num proxy na frente do contêiner, com as configurações do README
   # e pedaços de 16 MB (o padrão), como numa VPS.
   proxy:
-    name: Proxy ${{ matrix.proxy }}
+    name: HTTPS · ${{ matrix.nome }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        proxy: [caddy, nginx, traefik]
+        include:
+          - proxy: caddy
+            nome: Caddy
+          - proxy: nginx
+            nome: Nginx
+          - proxy: traefik
+            nome: Traefik
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: docker build -t cofre-e2e .
+      - name: Monta a imagem do cofre
+        run: docker build -t cofre-e2e .
 
-      - name: Sobe o ${{ matrix.proxy }} na porta 8443 (a 443 já é usada na máquina do CI)
+      - name: Sobe o ${{ matrix.nome }} na porta 8443 (a 443 já é usada na máquina do CI)
         run: |
           case ${{ matrix.proxy }} in
             caddy)   docker run -d --name proxy --network host -v "$PWD/test/proxy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 ;;
@@ -118,5 +143,6 @@ jobs:
           NODE_TLS_REJECT_UNAUTHORIZED: 0 # certificado de teste
         run: npm run e2e
 
-      - if: failure()
+      - name: Logs do proxy
+        if: failure()
         run: docker logs proxy
