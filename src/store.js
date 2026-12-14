@@ -92,6 +92,14 @@ export function parseKeep(value) {
   return n;
 }
 
+// Horas sem backup válido até o cliente entrar em alerta. Vazio = usa o padrão (ALERT_HOURS).
+export function parseAlertHours(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const n = Number.parseInt(value, 10);
+  if (!Number.isFinite(n) || n < 1 || n > 8760) throw new Error('O alerta precisa ser um número de horas entre 1 e 8760, ou vazio para o padrão.');
+  return n;
+}
+
 function cleanName(value) {
   const name = String(value || '').trim().slice(0, 80);
   if (!name) throw new Error('Informe o nome do cliente.');
@@ -141,13 +149,19 @@ export function createClient({ name, keep }) {
   });
 }
 
-export async function updateClient(id, { name, keep }) {
+// alertHours: undefined não mexe; vazio ou null volta para o padrão.
+export async function updateClient(id, { name, keep, alertHours }) {
   await serialized(async () => {
     const list = await listClients();
     const client = list.find((c) => c.id === id);
     if (!client) throw new Error('Cliente não encontrado.');
     client.name = cleanName(name);
     client.keep = parseKeep(keep);
+    if (alertHours !== undefined) {
+      const hours = parseAlertHours(alertHours);
+      if (hours) client.alertHours = hours;
+      else delete client.alertHours;
+    }
     await writeJson(dirs.clientsFile, list);
   });
   await applyRetention(id);
@@ -230,20 +244,27 @@ export async function deleteBackup(clientId, file) {
 // (inclusive os corrompidos). Backups ainda em verificação nunca são apagados.
 // Se não houver N válidos, nenhum válido é apagado. Corrompidos também ficam limitados aos
 // N mais recentes, para um sistema que só manda arquivo ruim não encher o disco.
+// O que a retenção apagaria com `keep` (lista do mais novo para o mais antigo). Não apaga nada.
+export function retentionPlan(all, keep) {
+  const valid = all.filter((b) => b.status === 'ok');
+  const cutoff = valid.length > keep ? valid[keep - 1].createdAt : '';
+  const extraBad = new Set(all.filter((b) => b.status === 'corrompido').slice(keep).map((b) => b.file));
+  return all.filter((b) => b.status !== 'verificando' && (b.createdAt < cutoff || extraBad.has(b.file)));
+}
+
+// Para a tela pedir confirmação antes de diminuir o "Manter os últimos".
+export async function previewRetention(clientId, keep) {
+  return retentionPlan(await listBackups(clientId), parseKeep(keep));
+}
+
 export function applyRetention(clientId) {
   return serialized(async () => {
     const client = await getClient(clientId);
     if (!client) return [];
-    const all = await listBackups(clientId);
-    const valid = all.filter((b) => b.status === 'ok');
-    const cutoff = valid.length > client.keep ? valid[client.keep - 1].createdAt : '';
-    const extraBad = new Set(all.filter((b) => b.status === 'corrompido').slice(client.keep).map((b) => b.file));
     const removed = [];
-    for (const b of all) {
-      if (b.status !== 'verificando' && (b.createdAt < cutoff || extraBad.has(b.file))) {
-        await deleteBackup(clientId, b.file);
-        removed.push(b.file);
-      }
+    for (const b of retentionPlan(await listBackups(clientId), client.keep)) {
+      await deleteBackup(clientId, b.file);
+      removed.push(b.file);
     }
     if (removed.length) console.log(`[retenção] ${clientId}: apagados ${removed.join(', ')}`);
     return removed;
@@ -257,4 +278,19 @@ export async function diskUsage() {
   } catch {
     return null;
   }
+}
+
+// Problema de um cliente, para o alerta: o backup mais recente já verificado está corrompido,
+// ou passou do limite sem backup válido (cliente novo conta desde a criação). O limite é o
+// `alertHours` do cliente, se tiver, senão `defaultHours`.
+export function clientProblem(client, backups, defaultHours, now = Date.now()) {
+  const maxHours = client.alertHours || defaultHours;
+  const checked = backups.find((b) => b.status !== 'verificando');
+  if (checked?.status === 'corrompido') return 'último backup corrompido';
+  const lastOk = backups.find((b) => b.status === 'ok');
+  const since = Date.parse(lastOk?.createdAt || client.createdAt || '');
+  if (!Number.isFinite(since) || now - since > maxHours * 3600_000) {
+    return lastOk ? `sem backup válido há mais de ${maxHours} h` : `nenhum backup válido em ${maxHours} h`;
+  }
+  return null;
 }

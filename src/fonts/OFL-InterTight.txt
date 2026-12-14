@@ -1,0 +1,3 @@
+Inter Tight: Copyright 2022 The Inter Project Authors (https://github.com/rsms/inter).
+Licenciada sob a SIL Open Font License, Version 1.1 (https://openfontlicense.org), a mesma de OFL-IBMPlex.txt.
+Arquivo: subconjunto latino, eixo de peso 100 a 900, servido pelo Google Fonts.

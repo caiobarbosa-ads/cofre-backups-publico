@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -13,7 +14,22 @@ import { resumePendingVerifications } from './verify.js';
 
 // ---------- utilidades HTTP ----------
 
+// CSP: só o script do painel (pelo hash), estilos inline (o HTML usa style=""), fontes e
+// formulários do próprio site. Nada de origem externa.
+const CSP = [
+  "default-src 'none'",
+  `script-src '${ui.SCRIPT_HASH}'`,
+  "style-src 'unsafe-inline'",
+  "font-src 'self'",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+].join('; ');
+
 const SECURITY_HEADERS = {
+  'Content-Security-Policy': CSP,
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
@@ -118,7 +134,44 @@ async function sendFile(req, res, filePath, downloadName) {
 
 // ---------- API (sistemas enviando backups) ----------
 
+// Resumo só de leitura por cliente (último backup válido, tamanho, alerta), para painéis externos.
+// Protegido por STATUS_TOKEN, que não serve para enviar nem baixar nada. Sem STATUS_TOKEN a rota não existe.
+function statusTokenOk(req) {
+  const got = Buffer.from(auth.bearerToken(req) || '');
+  const want = Buffer.from(config.statusToken);
+  return want.length > 0 && got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
+async function adminResumo() {
+  const { clients, disk } = await homeData();
+  return {
+    agora: new Date().toISOString(),
+    alertHours: config.alertHours,
+    disco: disk,
+    clientes: clients.map((c) => {
+      const ok = c.backups.find((b) => b.status === 'ok');
+      return {
+        id: c.id,
+        nome: c.name,
+        manter: c.keep,
+        alertHours: c.alertHours || config.alertHours,
+        backups: c.count,
+        tamanhoTotal: c.totalSize,
+        ultimo: c.last ? { em: c.last.createdAt, status: c.last.status, tamanho: c.last.size } : null,
+        ultimoValido: ok ? { em: ok.createdAt, tamanho: ok.size } : null,
+        problema: c.problem,
+      };
+    }),
+  };
+}
+
 async function handleApi(req, res, url) {
+  if (url.pathname === '/api/admin/resumo') {
+    if (!config.statusToken) return json(res, 404, { error: 'Rota não encontrada.' });
+    if (req.method !== 'GET') return json(res, 405, { error: 'Use GET.' });
+    if (!statusTokenOk(req)) return json(res, 401, { error: 'Token inválido.' });
+    return json(res, 200, await adminResumo());
+  }
   const client = await store.findClientByToken(auth.bearerToken(req));
   if (!client) return json(res, 401, { error: 'Token inválido.' });
 
@@ -151,9 +204,11 @@ async function homeData() {
     const backups = await store.listBackups(c.id);
     clients.push({
       ...c,
+      backups,
       count: backups.length,
       totalSize: backups.reduce((s, b) => s + (b.size || 0), 0),
       last: backups[0] || null,
+      problem: store.clientProblem(c, backups, config.alertHours),
     });
   }
   clients.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
@@ -163,7 +218,7 @@ async function homeData() {
 async function clientData(id) {
   const client = await store.getClient(id);
   if (!client) throw new HttpError(404, 'Cliente não encontrado.');
-  return { client, token: store.readToken(client), backups: await store.listBackups(id), pending: await listPendingUploads(id) };
+  return { client, token: store.readToken(client), backups: await store.listBackups(id), pending: await listPendingUploads(id), defaultAlertHours: config.alertHours };
 }
 
 async function handlePanel(req, res, url) {
@@ -211,7 +266,15 @@ async function handlePanel(req, res, url) {
     if (method === 'POST') {
       const form = await readForm(req);
       try {
-        await store.updateClient(id, { name: form.get('name'), keep: form.get('keep') });
+        // Diminuir o "Manter os últimos" apaga backups na hora: sem confirm=1, mostra o que vai sair.
+        if (form.get('confirm') !== '1') {
+          const toRemove = await store.previewRetention(id, form.get('keep'));
+          if (toRemove.length) {
+            const values = { name: form.get('name'), keep: form.get('keep'), alertHours: form.get('alertHours') };
+            return send(res, 200, ui.clientPage({ ...(await clientData(id)), baseUrl: baseUrl(req), confirmKeep: { values, toRemove } }));
+          }
+        }
+        await store.updateClient(id, { name: form.get('name'), keep: form.get('keep'), alertHours: form.get('alertHours') });
         return redirect(res, `/clientes/${id}`);
       } catch (err) {
         return send(res, 400, ui.clientPage({ ...(await clientData(id)), baseUrl: baseUrl(req), error: err.message }));
@@ -264,8 +327,16 @@ async function sendFont(res, name) {
 export function createServer() {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local');
+    // HSTS só quando a requisição chegou por HTTPS (direto ou pelo proxy); em http local não vale.
+    if (auth.isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     try {
       if (url.pathname === '/health') return json(res, 200, { ok: true });
+      // Para monitor externo (Uptime Kuma, UptimeRobot…): 503 se algum cliente atrasou ou mandou
+      // backup corrompido. Público, então só diz quantos; os nomes aparecem no painel.
+      if (url.pathname === '/status' && (req.method === 'GET' || req.method === 'HEAD')) {
+        const problemas = (await homeData()).clients.filter((c) => c.problem).length;
+        return json(res, problemas ? 503 : 200, { ok: !problemas, problemas });
+      }
       const font = /^\/fonts\/([a-z0-9-]+\.woff2)$/.exec(url.pathname);
       if (font && req.method === 'GET') return await sendFont(res, font[1]);
       if (url.pathname === HELPER_ROUTE && (req.method === 'GET' || req.method === 'HEAD')) {

@@ -10,6 +10,7 @@ process.env.DATA_DIR = dataDir;
 process.env.ADMIN_PASSWORD = 'senha-teste';
 process.env.SESSION_SECRET = 'segredo-teste';
 process.env.CHUNK_SIZE_MB = '1';
+process.env.STATUS_TOKEN = 'leitura-teste-123';
 
 const { createServer } = await import('../src/server.js');
 const store = await import('../src/store.js');
@@ -106,10 +107,53 @@ test('corrompidos não se acumulam: ficam só os N mais recentes', async () => {
   assert.deepEqual(list.map((b) => [b.originalName, b.status]), [['r4.bin', 'corrompido'], ['r3.bin', 'corrompido']]);
 });
 
+test('envio corrompido nunca apaga a última cópia válida', async () => {
+  const { token } = await store.createClient({ name: 'Cliente Guarda', keep: 3 });
+  const put = async (name, body, sha) => {
+    const res = await fetch(`${base}/api/upload?filename=${name}&sha256=${sha}`, {
+      method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body,
+    });
+    assert.equal(res.status, 201);
+    await waitVerify();
+    await new Promise((r) => setTimeout(r, 5));
+  };
+  const ok = async (name) => { const b = crypto.randomBytes(100); await put(name, b, crypto.createHash('sha256').update(b).digest('hex')); };
+  for (const n of ['v1', 'v2', 'v3']) await ok(`${n}.bin`);
+  await put('ruim.bin', crypto.randomBytes(100), '0'.repeat(64));
+  let list = await store.listBackups('cliente-guarda');
+  assert.deepEqual(list.map((b) => [b.originalName, b.status]),
+    [['ruim.bin', 'corrompido'], ['v3.bin', 'ok'], ['v2.bin', 'ok'], ['v1.bin', 'ok']]);
+  // Com keep=1 e uma só cópia válida, outro corrompido também não a apaga.
+  await store.updateClient('cliente-guarda', { name: 'Cliente Guarda', keep: 1 });
+  await put('ruim2.bin', crypto.randomBytes(100), '0'.repeat(64));
+  list = await store.listBackups('cliente-guarda');
+  assert.deepEqual(list.filter((b) => b.status === 'ok').map((b) => b.originalName), ['v3.bin']);
+  // Um novo válido gira: o mais antigo sai, só depois de validado.
+  await store.updateClient('cliente-guarda', { name: 'Cliente Guarda', keep: 3 });
+  await ok('v4.bin');
+  list = await store.listBackups('cliente-guarda');
+  assert.deepEqual(list.filter((b) => b.status === 'ok').map((b) => b.originalName), ['v4.bin', 'v3.bin']);
+});
+
 test('painel manda cabeçalhos de segurança', async () => {
   const res = await fetch(`${base}/login`);
   assert.equal(res.headers.get('x-frame-options'), 'DENY');
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  const csp = res.headers.get('content-security-policy');
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /form-action 'self'/);
+  // o único <script> da página bate com o hash liberado na CSP
+  const html = await res.text();
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.equal(scripts.length, 1);
+  const hash = crypto.createHash('sha256').update(scripts[0]).digest('base64');
+  assert.ok(csp.includes(`'sha256-${hash}'`), 'hash do script na CSP');
+  assert.doesNotMatch(html, /\son[a-z]+="/, 'sem handler inline');
+  // HSTS só atrás de HTTPS
+  assert.equal(res.headers.get('strict-transport-security'), null);
+  const https = await fetch(`${base}/health`, { headers: { 'x-forwarded-proto': 'https' } });
+  assert.match(https.headers.get('strict-transport-security'), /max-age=31536000/);
 });
 
 test('retenção: mantém os últimos N e apaga o mais antigo', async () => {
@@ -151,7 +195,9 @@ test('painel exige login e baixa arquivo com Range', async () => {
 
   res = await fetch(`${base}/`, { headers: { cookie } });
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /Cliente Retenção/);
+  const home = await res.text();
+  assert.match(home, /Cliente Retenção/);
+  assert.match(home, /class="alert"><a href="\/clientes\/cliente-hash">Cliente Hash<\/a>: último backup corrompido/);
 
   const [b] = await store.listBackups('cliente-retencao');
   const original = await fs.readFile(store.backupPath('cliente-retencao', b.file));
@@ -170,6 +216,9 @@ test('criar cliente leva à página dele com token e prompt prontos', async () =
   });
   const cookie = res.headers.get('set-cookie').split(';')[0];
   const form = (body) => ({ method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie }, body });
+
+  const home = await (await fetch(`${base}/`, { headers: { cookie } })).text();
+  assert.match(home, /name="keep" type="number"[^>]*value="7"/, 'novo cliente guarda 7 por padrão');
 
   res = await fetch(`${base}/clientes`, form('name=Cliente+Prompt&keep=3'));
   assert.equal(res.status, 303);
@@ -201,7 +250,7 @@ test('criar cliente leva à página dele com token e prompt prontos', async () =
 });
 
 test('fontes são públicas e não saem da pasta', async () => {
-  let res = await fetch(`${base}/fonts/ibm-plex-sans-latin-wght-normal.woff2`);
+  let res = await fetch(`${base}/fonts/inter-tight-latin-wght-normal.woff2`);
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'font/woff2');
   res = await fetch(`${base}/fonts/nao-existe.woff2`);
@@ -271,4 +320,127 @@ test('upload maior que o espaço livre é recusado com 507 logo no início', asy
     body: JSON.stringify({ filename: 'enorme.bin', size: Number.MAX_SAFE_INTEGER }),
   });
   assert.equal(res.status, 507);
+});
+
+test('alerta: atraso e corrompido viram problema', () => {
+  const now = Date.parse('2026-11-15T12:00:00Z');
+  const h = (n) => new Date(now - n * 3600_000).toISOString();
+  const c = { createdAt: h(100) };
+  assert.equal(store.clientProblem(c, [{ status: 'ok', createdAt: h(2) }], 26, now), null);
+  assert.match(store.clientProblem(c, [{ status: 'ok', createdAt: h(30) }], 26, now), /mais de 26 h/);
+  assert.match(store.clientProblem(c, [{ status: 'corrompido', createdAt: h(1) }, { status: 'ok', createdAt: h(2) }], 26, now), /corrompido/);
+  // verificando não conta: vale o último já verificado
+  assert.equal(store.clientProblem(c, [{ status: 'verificando', createdAt: h(0) }, { status: 'ok', createdAt: h(5) }], 26, now), null);
+  // cliente novo tem prazo desde a criação
+  assert.equal(store.clientProblem({ createdAt: h(3) }, [], 26, now), null);
+  assert.match(store.clientProblem(c, [], 26, now), /nenhum backup/);
+  // limite próprio do cliente vence o padrão
+  const pc = { createdAt: h(100), alertHours: 96 };
+  assert.equal(store.clientProblem(pc, [{ status: 'ok', createdAt: h(70) }], 26, now), null);
+  assert.match(store.clientProblem(pc, [{ status: 'ok', createdAt: h(97) }], 26, now), /mais de 96 h/);
+});
+
+test('alerta após N horas: salva pelo painel, vazio volta ao padrão', async () => {
+  await store.createClient({ name: 'Cliente Alerta', keep: 2 });
+  const login = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base }, body: 'password=senha-teste' });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const save = (body) => fetch(`${base}/clientes/cliente-alerta`, { method: 'POST', redirect: 'manual', headers: { cookie, origin: base, 'content-type': 'application/x-www-form-urlencoded' }, body });
+  assert.equal((await save('name=Cliente+Alerta&keep=2&alertHours=96')).status, 303);
+  assert.equal((await store.getClient('cliente-alerta')).alertHours, 96);
+  assert.match(await (await fetch(`${base}/clientes/cliente-alerta`, { headers: { cookie } })).text(), /name="alertHours"[^>]*value="96"/);
+  assert.equal((await save('name=Cliente+Alerta&keep=2&alertHours=0')).status, 400);
+  // mudar só nome/retenção pelo código não apaga o limite
+  await store.updateClient('cliente-alerta', { name: 'Cliente Alerta', keep: 3 });
+  assert.equal((await store.getClient('cliente-alerta')).alertHours, 96);
+  await save('name=Cliente+Alerta&keep=2&alertHours=');
+  assert.equal((await store.getClient('cliente-alerta')).alertHours, undefined);
+});
+
+test('lista: cliente acima do limite aparece como Atrasado, em dia como Válido', async () => {
+  const add = async (id, hoursAgo) => {
+    const file = `b${hoursAgo}__backup.zip`;
+    await fs.writeFile(path.join(store.clientDir(id), file), 'x');
+    await store.writeMeta(id, file, { originalName: 'backup.zip', size: 1, createdAt: new Date(Date.now() - hoursAgo * 3600_000).toISOString(), status: 'ok', sha256: 'a'.repeat(64) });
+  };
+  await store.createClient({ name: 'Lista Em Dia', keep: 3 }); await add('lista-em-dia', 2);
+  await store.createClient({ name: 'Lista Atrasado', keep: 3 }); await add('lista-atrasado', 30);
+  await store.createClient({ name: 'Lista PC', keep: 3 }); await add('lista-pc', 30);
+  await store.updateClient('lista-pc', { name: 'Lista PC', keep: 3, alertHours: 96 });
+  const login = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base }, body: 'password=senha-teste' });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const html = await (await fetch(`${base}/`, { headers: { cookie } })).text();
+  const row = (nome) => html.split('<tr>').find((r) => r.includes(`class="name"`) && r.includes(`>${nome}<`)).split('</tr>')[0];
+  assert.match(row('Lista Atrasado'), /st bad[^]*Atrasado[^]*há 30 h/);
+  assert.doesNotMatch(row('Lista Atrasado'), /Válido/);
+  assert.match(row('Lista Em Dia'), /st ok[^]*Válido/);
+  assert.match(row('Lista PC'), /st ok[^]*Válido/); // 30 h, mas o limite dele é 96 h
+});
+
+test('diminuir "Manter os últimos" pede confirmação com quantos e quais backups saem', async () => {
+  const { formatDate } = await import('../src/ui.js');
+  await store.createClient({ name: 'Cliente Reduz', keep: 3 });
+  const dates = [3, 2, 1].map((d) => new Date(Date.now() - d * 86400_000).toISOString());
+  for (const [i, createdAt] of dates.entries()) {
+    const file = `r${i}__backup.zip`;
+    await fs.writeFile(path.join(store.clientDir('cliente-reduz'), file), 'x');
+    await store.writeMeta('cliente-reduz', file, { originalName: `backup${i}.zip`, size: 1, createdAt, status: 'ok', sha256: 'a'.repeat(64) });
+  }
+  let res = await fetch(`${base}/login`, {
+    method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'password=senha-teste',
+  });
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  const save = (body) => fetch(`${base}/clientes/cliente-reduz`, {
+    method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie }, body,
+  });
+
+  // Sem confirmação: mostra o que sai e não apaga nada.
+  res = await save('name=Cliente+Reduz&keep=1&alertHours=');
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /vai apagar 2 backups agora/);
+  assert.ok(html.includes(formatDate(dates[0])) && html.includes(formatDate(dates[1])), 'datas dos que saem');
+  assert.ok(html.includes('backup0.zip') && html.includes('backup1.zip') && !/<li>backup2\.zip/.test(html));
+  assert.match(html, /name="confirm" value="1"/);
+  assert.match(html, /\(atual: 3\)<\/span><input class="control num" name="keep"[^>]*value="1"/, 'campo mostra o valor pedido');
+  assert.equal((await store.listBackups('cliente-reduz')).length, 3);
+  assert.equal((await store.getClient('cliente-reduz')).keep, 3);
+
+  // Sem redução (ou aumento) não pergunta.
+  assert.equal((await save('name=Cliente+Reduz&keep=5&alertHours=')).status, 303);
+
+  // Confirmado: salva e apaga só os excedentes.
+  res = await save('name=Cliente+Reduz&keep=1&alertHours=&confirm=1');
+  assert.equal(res.status, 303);
+  assert.deepEqual((await store.listBackups('cliente-reduz')).map((b) => b.originalName), ['backup2.zip']);
+});
+
+test('/status é público, responde 503 com problema e não expõe nomes', async () => {
+  const res = await fetch(`${base}/status`);
+  assert.equal(res.status, 503); // "Cliente Hash" e "Cliente Ruim" têm o último corrompido
+  const body = await res.json();
+  assert.equal(body.ok, false);
+  assert.ok(body.problemas >= 2);
+  assert.doesNotMatch(JSON.stringify(body), /Cliente/);
+  assert.equal((await fetch(`${base}/status`, { method: 'HEAD' })).status, 503);
+});
+
+test('/api/admin/resumo: só com STATUS_TOKEN, lista clientes sem tokens', async () => {
+  assert.equal((await fetch(`${base}/api/admin/resumo`)).status, 401);
+  assert.equal((await fetch(`${base}/api/admin/resumo`, { headers: { Authorization: 'Bearer errado' } })).status, 401);
+  // o token de um cliente (envio) não abre o resumo
+  const { client, token } = await store.createClient({ name: 'Cliente Resumo', keep: 2 });
+  assert.equal((await fetch(`${base}/api/admin/resumo`, { headers: { Authorization: `Bearer ${token}` } })).status, 401);
+  const auth = { headers: { Authorization: 'Bearer leitura-teste-123' } };
+  assert.equal((await fetch(`${base}/api/admin/resumo`, { ...auth, method: 'POST' })).status, 405);
+  const res = await fetch(`${base}/api/admin/resumo`, auth);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  const c = body.clientes.find((x) => x.id === client.id);
+  assert.equal(c.nome, 'Cliente Resumo');
+  assert.equal(c.ultimoValido, null);
+  assert.ok(body.clientes.some((x) => x.ultimoValido && x.ultimoValido.tamanho > 0));
+  assert.ok(body.clientes.some((x) => x.problema));
+  const texto = JSON.stringify(body);
+  assert.doesNotMatch(texto, new RegExp(token));
+  assert.doesNotMatch(texto, /"(token|tokenHash|hash)"\s*:/i);
 });

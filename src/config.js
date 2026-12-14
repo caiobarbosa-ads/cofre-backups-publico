@@ -13,6 +13,10 @@ export const config = {
   chunkSize: Math.max(1, Number(process.env.CHUNK_SIZE_MB) || 16) * MB,
   staleUploadHours: Math.max(1, Number(process.env.STALE_UPLOAD_HOURS) || 48),
   timezone: process.env.TIMEZONE || 'America/Sao_Paulo',
+  // Horas sem backup válido até o cliente entrar em alerta (cada cliente pode ter o seu).
+  alertHours: Math.max(1, Number(process.env.ALERT_HOURS) || 26),
+  // Libera GET /api/admin/resumo (só leitura) para painéis externos. Vazio = a rota não existe.
+  statusToken: process.env.STATUS_TOKEN || '',
   // Endereço público do cofre (ex.: https://backups.seudominio.com), usado no prompt e nos exemplos.
   // Sem ele, o endereço é deduzido dos cabeçalhos da requisição.
   publicUrl: String(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
