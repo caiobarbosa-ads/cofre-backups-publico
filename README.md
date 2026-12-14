@@ -285,12 +285,13 @@ To back up the vault itself, copy `DATA_DIR` and keep the `SESSION_SECRET` with 
 
 ```bash
 ADMIN_PASSWORD=test-password npm run dev   # http://localhost:3000, data in ./data
-npm test
+npm test       # fast tests
+npm run e2e    # end to end: real server, 32 MB upload, crash mid-upload and retention
 ```
 
 In PowerShell: `$env:ADMIN_PASSWORD="test-password"; npm run dev`.
 
-The code lives in `src/`: `server.js` (routes), `uploads.js` (chunked upload), `verify.js` (sha256 and retention), `store.js` (clients and disk), `ui.js` (server-rendered screens, no framework) and `i18n.js` (English and Spanish translations; the Portuguese text is the key). The README images come from `npm run screenshots`, which uses sample data and needs Chrome. Tests run on GitHub Actions on every push and pull request. Contributions are welcome: open an issue or a pull request.
+The code lives in `src/`: `server.js` (routes), `uploads.js` (chunked upload), `verify.js` (sha256 and retention), `store.js` (clients and disk), `ui.js` (server-rendered screens, no framework) and `i18n.js` (English and Spanish translations; the Portuguese text is the key). The README images come from `npm run screenshots`, which uses sample data and needs Chrome. On every push and pull request, GitHub Actions runs the tests and the end-to-end check on Linux and Windows (Node 22 and 24), starts Docker Compose as described on this page and repeats the end-to-end check inside the Docker image. Contributions are welcome: open an issue or a pull request.
 
 ## License
 

@@ -12,6 +12,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test \"test/**/*.test.js\"",
+    "e2e": "node test/e2e.mjs",
     "screenshots": "node scripts/screenshots.mjs"
   }
 }
