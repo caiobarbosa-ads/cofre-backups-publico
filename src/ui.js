@@ -408,7 +408,7 @@ PROMPT.es = ({ client, token, baseUrl }) => `Implementa el envío automático de
 - URL: ${baseUrl}
 - Token de este cliente: ${token}
 - Cliente en la bóveda: ${client.name} (${client.id})
-- La bóveda guarda los últimos ${client.keep} backups válidos de este cliente y borra los más antiguos sola. No implementes rotación de este lado.
+- La bóveda guarda los últimos ${client.keep} backups válidos de este cliente y borra los más antiguos automáticamente. No implementes rotación de este lado.
 
 Guarda la URL y el token en variables de entorno (BACKUP_URL y BACKUP_TOKEN), nunca en el código ni en git. Si el proyecto tiene .env.example, documenta las dos ahí sin el valor real.
 
