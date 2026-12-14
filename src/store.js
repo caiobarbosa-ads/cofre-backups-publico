@@ -43,16 +43,18 @@ export async function readJson(file) {
 export async function writeJson(file, data) {
   const tmp = `${file}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   await fsp.writeFile(tmp, JSON.stringify(data, null, 2));
+  const giveUp = Date.now() + 10_000;
   for (let i = 1; ; i++) {
     try {
       return await fsp.rename(tmp, file);
     } catch (err) {
-      // No Windows o rename falha (EPERM) se alguém está lendo o arquivo naquele instante: tenta de novo.
-      if (i >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) {
+      // No Windows o rename falha (EPERM) se alguém está lendo o arquivo naquele instante: tenta de novo
+      // por até 10 s, como o graceful-fs do npm.
+      if (Date.now() > giveUp || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) {
         await fsp.rm(tmp, { force: true });
         throw err;
       }
-      await new Promise((r) => setTimeout(r, 10 * i));
+      await new Promise((r) => setTimeout(r, Math.min(10 * i, 100)));
     }
   }
 }
