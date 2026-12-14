@@ -1,46 +1,56 @@
 # Cofre de Backups
 
-Um painel pequeno e auto-hospedado que recebe os arquivos de backup dos seus sistemas e guarda **os últimos N de cada um**. Quando chega um backup novo e válido, os mais antigos que passam de N são apagados sozinhos.
+**English** · [Português](README.pt-BR.md) · [Español](README.es.md)
 
-Feito para quem tem alguns sistemas rodando (em VPS, Coolify, EasyPanel, Vercel com cron…) e quer um lugar único, simples e seu para guardar os backups, sem depender de S3, Google Drive ou serviço pago.
+[![Tests](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml/badge.svg)](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-- **Zero dependências**: Node puro, sem banco de dados e sem build. Os clientes ficam num JSON e os backups no disco.
-- **Sem limite de tamanho**: o upload vai em pedaços e retoma de onde parou se a conexão cair. Já foi usado com backups de vários GB.
-- **Integridade conferida**: o sha256 de cada backup é calculado no cofre e comparado com o que o sistema enviou. Um backup corrompido não conta para a retenção, então nunca derruba os bons.
-- **Retenção segura**: nunca apaga backups válidos enquanto não houver N válidos. Corrompidos também ficam limitados aos N mais recentes, para um sistema com problema não encher o disco.
-- **Um token por sistema**: cada cliente envia com o próprio token e só enxerga os próprios uploads.
-- **Prompt pronto para agentes de IA**: a página de cada cliente traz um prompt para colar no Claude Code, Codex ou similar, aberto no projeto do sistema. O agente implementa a geração, o envio e o agendamento do backup.
+![Cofre de Backups dashboard with the client list, alerts and disk usage](docs/img/painel.png)
 
-## Como funciona
+A small, self-hosted dashboard that receives the backup files of your systems and keeps **the last N of each one**. When a new valid backup arrives, the oldest ones beyond N are deleted automatically.
+
+Made for people running a few systems (on a VPS, Coolify, EasyPanel, Vercel with cron…) who want one simple place of their own to keep backups, without depending on S3, Google Drive or a paid service.
+
+> **The interface is in Brazilian Portuguese.** The code, the API and this documentation work the same in any language. "Cofre de Backups" means "Backup Vault".
+
+- **Zero dependencies**: plain Node, no database and no build step. Clients live in a JSON file and backups on disk.
+- **No size limit**: uploads go in chunks and resume where they stopped if the connection drops. Already used with backups of several GB.
+- **Integrity checked**: the vault computes the sha256 of each backup and compares it with the one the system sent. A corrupted backup does not count toward retention, so it never pushes out the good ones.
+- **Safe retention**: valid backups are never deleted until there are N valid ones. Corrupted ones are also capped at the N most recent, so a broken system cannot fill the disk. Lowering N shows which backups will go and asks for confirmation.
+- **Late-backup alerts**: if a system goes past its deadline without a valid backup, or sends a corrupted one, it shows as **Atrasado** (late) in the dashboard and the `/status` route answers 503 for your monitor (Uptime Kuma, UptimeRobot…).
+- **One token per system**: each client uploads with its own token and only sees its own uploads.
+- **Ready-made prompt for AI agents**: each client page has a prompt to paste into Claude Code, Codex or similar, opened in the system's project. The agent implements generating, sending and scheduling the backup.
+
+## How it works
 
 ```
- seu sistema ──(gera o backup)──> enviar-backup.mjs ──HTTPS, em pedaços──> Cofre de Backups
-                                                                              │
-                                                     confere o sha256, guarda os últimos N
-                                                     e apaga os mais antigos
+ your system ──(makes the backup)──> enviar-backup.mjs ──HTTPS, in chunks──> Cofre de Backups
+                                                                                  │
+                                                       checks the sha256, keeps the last N
+                                                       and deletes the oldest
 ```
 
-1. Você sobe o cofre num servidor e cria um **cliente** para cada sistema no painel.
-2. Cada cliente recebe um **token**. O sistema usa esse token para enviar os arquivos.
-3. O cofre confere cada arquivo e aplica a retenção. Você acompanha tudo e baixa os backups pelo painel.
+1. You run the vault on a server and create a **client** for each system in the dashboard.
+2. Each client gets a **token**. The system uses that token to send its files.
+3. The vault checks each file and applies retention. You follow everything and download backups from the dashboard.
 
-O cofre **não gera** o backup: ele recebe o arquivo que o seu sistema gerou (um `pg_dump`, um `.tar.gz` com os uploads etc.). O prompt da página do cliente orienta o agente a criar essa parte também.
+The vault **does not make** the backup: it receives the file your system made (a `pg_dump`, a `.tar.gz` with uploads etc.). The prompt on the client page guides the agent to build that part too.
 
-> **Onde instalar:** de preferência numa máquina diferente da que roda os seus sistemas. Um backup guardado no mesmo servidor protege contra erro no banco, mas não contra a perda do servidor inteiro.
+> **Where to install:** preferably on a different machine from the one running your systems. A backup kept on the same server protects against a database mistake, but not against losing the whole server.
 
-## Instalação
+## Installation
 
-Você precisa de um servidor com Docker (ou Node 22+) e espaço em disco para `N × tamanho do backup × número de sistemas`. O uso do disco aparece no topo do painel.
+You need a server with Docker (or Node 22+) and disk space for `N × backup size × number of systems`. Disk usage shows at the top of the dashboard.
 
-Antes de tudo, gere o `SESSION_SECRET` (um texto aleatório e longo). Qualquer máquina com Node serve:
+First, generate the `SESSION_SECRET` (a long random string). Any machine with Node will do:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Sem Node, use `openssl rand -hex 32`.
+Without Node, use `openssl rand -hex 32`.
 
-### Opção 1: Docker Compose
+### Option 1: Docker Compose
 
 ```bash
 git clone https://github.com/caiobarbosa-ads/cofre-backups-publico.git cofre-backups
@@ -48,63 +58,63 @@ cd cofre-backups
 cp .env.example .env
 ```
 
-Edite o `.env` e preencha `ADMIN_PASSWORD` (pelo menos 12 caracteres) e `SESSION_SECRET`. Depois suba o cofre:
+Edit `.env` and fill in `ADMIN_PASSWORD` (at least 12 characters) and `SESSION_SECRET`. Then start the vault:
 
 ```bash
 docker compose up -d --build
-docker compose logs -f   # deve aparecer "Cofre de Backups ouvindo na porta 3000"
+docker compose logs -f   # should show "Cofre de Backups ouvindo na porta 3000"
 ```
 
-O painel abre em `http://localhost:3000`. A porta fica presa ao `127.0.0.1` de propósito, para o painel não ficar exposto na internet sem HTTPS. Para acessar de fora, siga [Publicando com HTTPS](#publicando-com-https).
+The dashboard opens at `http://localhost:3000`. The port is bound to `127.0.0.1` on purpose, so the dashboard is not exposed to the internet without HTTPS. To reach it from outside, see [Publishing with HTTPS](#publishing-with-https).
 
-Para testar numa VPS antes de configurar o domínio, abra um túnel SSH do seu computador (`ssh -L 3000:localhost:3000 usuario@sua-vps`) e acesse `http://localhost:3000`.
+To try it on a VPS before setting up the domain, open an SSH tunnel from your computer (`ssh -L 3000:localhost:3000 user@your-vps`) and go to `http://localhost:3000`.
 
-### Opção 2: Coolify, EasyPanel ou similar
+### Option 2: Coolify, EasyPanel or similar
 
-1. Crie uma aplicação apontando para este repositório (ou para o seu fork), com build por **Dockerfile**.
-2. Monte um **volume persistente em `/data`**. Sem isso, os backups somem a cada deploy. Prefira um volume gerenciado pela plataforma (volume nomeado). Se usar uma pasta do servidor (bind mount), dê a posse ao usuário do container: `sudo chown -R 1000:1000 /caminho/da/pasta`.
-3. Defina as variáveis de ambiente:
-   - `ADMIN_PASSWORD` e `SESSION_SECRET` (obrigatórias);
-   - `TRUST_PROXY=1`, porque a plataforma já coloca um proxy na frente;
-   - `PUBLIC_URL=https://backups.seudominio.com`, com o endereço que você vai usar.
-4. Aponte um domínio com HTTPS para a porta `3000`. A plataforma cuida do certificado.
-5. Faça o deploy e siga os [primeiros passos](#primeiros-passos).
+1. Create an application pointing to this repository (or your fork), built from the **Dockerfile**.
+2. Mount a **persistent volume at `/data`**. Without it, backups vanish on every deploy. Prefer a volume managed by the platform (named volume). If you use a server folder (bind mount), give ownership to the container user: `sudo chown -R 1000:1000 /path/to/folder`.
+3. Set the environment variables:
+   - `ADMIN_PASSWORD` and `SESSION_SECRET` (required);
+   - `TRUST_PROXY=1`, because the platform already puts a proxy in front;
+   - `PUBLIC_URL=https://backups.yourdomain.com`, with the address you will use.
+4. Point a domain with HTTPS to port `3000`. The platform handles the certificate.
+5. Deploy and follow the [first steps](#first-steps).
 
-### Opção 3: Sem Docker
+### Option 3: Without Docker
 
-Com Node 22 ou mais novo, em Linux, macOS ou Windows:
+With Node 22 or newer, on Linux, macOS or Windows:
 
 ```bash
-cp .env.example .env      # no Windows: copy .env.example .env
-# edite o .env: ADMIN_PASSWORD e SESSION_SECRET
+cp .env.example .env      # on Windows: copy .env.example .env
+# edit .env: ADMIN_PASSWORD and SESSION_SECRET
 node --env-file=.env src/server.js
 ```
 
-Os dados ficam em `./data`. Para rodar como serviço, use systemd, pm2 ou o agendador do seu sistema.
+Data goes to `./data`. To run it as a service, use systemd, pm2 or your system's scheduler.
 
-## Publicando com HTTPS
+## Publishing with HTTPS
 
-**Não exponha o cofre sem HTTPS**: a senha do painel e os tokens viajam em todas as requisições. Coloque um proxy na frente e defina `TRUST_PROXY=1` e `PUBLIC_URL` no `.env`.
+**Do not expose the vault without HTTPS**: the dashboard password and the tokens travel in every request. Put a proxy in front and set `TRUST_PROXY=1` and `PUBLIC_URL` in `.env`.
 
-O proxy precisa aceitar corpos de pelo menos 16 MB (o tamanho de cada pedaço) e repassar o cabeçalho `X-Forwarded-Proto`.
+The proxy must accept bodies of at least 16 MB (the size of each chunk) and forward the `X-Forwarded-Proto` header.
 
-**Caddy** (gera o certificado sozinho):
+**Caddy** (gets the certificate by itself):
 
 ```
-backups.seudominio.com {
+backups.yourdomain.com {
     reverse_proxy 127.0.0.1:3000
 }
 ```
 
-**Nginx** (o certificado fica por sua conta, com certbot por exemplo):
+**Nginx** (the certificate is up to you, with certbot for example):
 
 ```nginx
 server {
     listen 443 ssl;
-    server_name backups.seudominio.com;
+    server_name backups.yourdomain.com;
     # ssl_certificate ... ; ssl_certificate_key ... ;
 
-    client_max_body_size 0;          # o padrão de 1 MB barraria os pedaços do upload
+    client_max_body_size 0;          # the 1 MB default would block upload chunks
     proxy_request_buffering off;
 
     location / {
@@ -116,141 +126,172 @@ server {
 }
 ```
 
-Coolify e EasyPanel já fazem isso com o Traefik deles. Só lembre que o Traefik do Coolify corta requisições que levam mais de 60 s: é por isso que os pedaços têm 16 MB.
+Coolify and EasyPanel already do this with their Traefik. Just remember that Coolify's Traefik cuts requests that take longer than 60 s: that is why chunks are 16 MB.
 
-## Primeiros passos
+## First steps
 
-1. Abra o painel e entre com a `ADMIN_PASSWORD`.
-2. Em **Novo cliente**, dê um nome ao sistema (ex.: "Loja virtual") e diga quantos backups guardar.
-3. Na página do cliente, o card **Conectar o sistema** mostra o token e um prompt pronto. Copie o prompt e cole no agente de IA aberto no projeto do sistema. Ou faça à mão, como explicado em [Conectando um sistema](#conectando-um-sistema).
-4. Teste a conexão: `curl -H "Authorization: Bearer <token>" https://backups.seudominio.com/api/ping`.
-5. Depois do primeiro envio, confira se o backup aparece como **Válido** no painel.
+1. Open the dashboard and sign in with `ADMIN_PASSWORD`.
+2. In **Novo cliente** (new client), name the system (e.g. "Online store") and choose how many backups to keep.
+3. On the client page, the **Conectar o sistema** (connect the system) section shows the token and a ready-made prompt. Copy the prompt and paste it into the AI agent opened in the system's project. Or do it by hand, as explained in [Connecting a system](#connecting-a-system).
+4. Test the connection: `curl -H "Authorization: Bearer <token>" https://backups.yourdomain.com/api/ping`.
+5. After the first upload, check that the backup shows as **Válido** (valid) in the dashboard.
 
-> O prompt leva o token em texto. Ao colar no agente, o token vai para o provedor da IA. Se isso incomoda, apague a linha do token antes de colar e configure `BACKUP_TOKEN` direto no ambiente do sistema.
+![Client page with the ready-made prompt and the token](docs/img/cliente.png)
 
-## Conectando um sistema
+> The prompt carries the token in plain text. When you paste it into the agent, the token goes to the AI provider. If that bothers you, delete the token line before pasting and set `BACKUP_TOKEN` directly in the system's environment.
 
-O jeito mais fácil é o helper `cliente/enviar-backup.mjs` (sem dependências, Node 18+). O próprio cofre serve o arquivo em `/cliente/enviar-backup.mjs`:
+## Connecting a system
+
+The easiest way is the `cliente/enviar-backup.mjs` helper (no dependencies, Node 18+). The vault itself serves the file at `/cliente/enviar-backup.mjs`:
 
 ```bash
-curl -o enviar-backup.mjs https://backups.seudominio.com/cliente/enviar-backup.mjs
-BACKUP_URL=https://backups.seudominio.com BACKUP_TOKEN=bk_... node enviar-backup.mjs /caminho/backup.dump
+curl -o enviar-backup.mjs https://backups.yourdomain.com/cliente/enviar-backup.mjs
+BACKUP_URL=https://backups.yourdomain.com BACKUP_TOKEN=bk_... node enviar-backup.mjs /path/backup.dump
 ```
 
-Ou dentro do código:
+Or from code:
 
 ```js
 import { enviarBackup } from './enviar-backup.mjs';
 
-await enviarBackup('/caminho/backup.dump', {
+await enviarBackup('/path/backup.dump', {
   url: process.env.BACKUP_URL,
   token: process.env.BACKUP_TOKEN,
-  nome: 'banco.dump', // opcional: nome que aparece no painel
+  nome: 'database.dump', // optional: name shown in the dashboard
 });
 ```
 
-O helper manda em pedaços, tenta de novo com espera crescente quando a rede ou o cofre falham e confere o sha256 no fim. Guarde `BACKUP_URL` e `BACKUP_TOKEN` em variáveis de ambiente, nunca no código.
+The helper sends in chunks, retries with growing waits when the network or the vault fail, and checks the sha256 at the end. Keep `BACKUP_URL` and `BACKUP_TOKEN` in environment variables, never in code.
 
-Para agendar, use o que a plataforma do sistema oferecer: cron do servidor, tarefa agendada do Coolify, um endpoint chamado pelo [cron-job.org](https://cron-job.org) etc.
+To schedule it, use what the system's platform offers: the server's cron, a Coolify scheduled task, an endpoint called by [cron-job.org](https://cron-job.org) etc.
 
-Sistemas em outras linguagens podem seguir o protocolo da [API](#api) direto. O prompt da página do cliente traz o passo a passo.
+Systems in other languages can follow the [API](#api) protocol directly. The prompt on the client page has the step by step.
 
-**Teste rápido** com arquivos pequenos, numa requisição só:
-
-```bash
-curl -T backup.dump -H "Authorization: Bearer bk_..." "https://backups.seudominio.com/api/upload?filename=backup.dump"
-```
-
-Use isso só para arquivos que sobem em menos de 1 minuto, porque proxies como o Traefik cortam requisições longas.
-
-> **Dica:** se o sistema roda no mesmo servidor que o cofre, use o endereço interno do container (rede Docker) como `BACKUP_URL`. É mais rápido e não passa pelo proxy.
-
-## Restaurando um backup
-
-Pelo painel: abra o cliente e clique em **Baixar**. O arquivo sai exatamente como o sistema enviou, com o nome original. A restauração em si depende do sistema (por exemplo, `pg_restore` para um `pg_dump -Fc`).
-
-Direto pelo disco, se o painel estiver fora do ar, os arquivos estão em `DATA_DIR/backups/<cliente>/`. No Docker Compose, copie de dentro do container:
+**Quick test** with small files, in a single request:
 
 ```bash
-docker compose cp cofre:/data/backups ./backups-copiados
+curl -T backup.dump -H "Authorization: Bearer bk_..." "https://backups.yourdomain.com/api/upload?filename=backup.dump"
 ```
 
-## Atualizando
+Use this only for files that upload in less than 1 minute, because proxies like Traefik cut long requests.
+
+> **Tip:** if the system runs on the same server as the vault, use the container's internal address (Docker network) as `BACKUP_URL`. It is faster and skips the proxy.
+
+## Alerts and monitoring
+
+Each client has a deadline: if it goes `ALERT_HOURS` hours (default 26, one day plus some slack) without a valid backup, or if the last checked backup is corrupted, the client is in alert. It shows in red as **Atrasado** in the list and in a notice at the top of the dashboard. A new client counts the deadline from its creation.
+
+The deadline can differ per client: on its page, under **Configuração**, fill in **Alertar após (horas)** (alert after, in hours). Use it for systems that may go days without sending, like a computer that is off on weekends. Leave it empty to go back to the default.
+
+To be notified outside the dashboard, point an uptime monitor to `https://backups.yourdomain.com/status`. The route is public and answers:
+
+- `200 {"ok":true,"problemas":0}` when everything is up to date;
+- `503 {"ok":false,"problemas":2}` when some client is in alert.
+
+It only reports the count; names stay in the dashboard.
+
+Want to build your own dashboard? Set `STATUS_TOKEN` and call `GET /api/admin/resumo` with `Authorization: Bearer <STATUS_TOKEN>`. The answer has, per client, the last backup, the last valid one, the total size and the problem, if any. This token is read-only: it cannot upload, download or delete anything. Without `STATUS_TOKEN`, the route does not exist.
+
+The dashboard also works on phones:
+
+<img src="docs/img/celular.png" alt="Cofre de Backups dashboard on a phone" width="300">
+
+## Restoring a backup
+
+From the dashboard: open the client and click **Baixar** (download). The file comes out exactly as the system sent it, with the original name. The restore itself depends on the system (for example, `pg_restore` for a `pg_dump -Fc`).
+
+Straight from disk, if the dashboard is down, the files are in `DATA_DIR/backups/<client>/`. With Docker Compose, copy them from inside the container:
+
+```bash
+docker compose cp cofre:/data/backups ./copied-backups
+```
+
+## Updating
 
 ```bash
 git pull
 docker compose up -d --build
 ```
 
-No Coolify ou EasyPanel, faça um novo deploy. Os dados ficam no volume e não são afetados.
+On Coolify or EasyPanel, deploy again. Data lives in the volume and is not affected.
 
-## Configuração
+## Configuration
 
-| Variável | Padrão | O que faz |
+| Variable | Default | What it does |
 |---|---|---|
-| `ADMIN_PASSWORD` | (obrigatória) | Senha do painel, com pelo menos 12 caracteres em produção. Trocar a senha derruba todas as sessões abertas. |
-| `SESSION_SECRET` | (obrigatória no Docker) | Assina o login e protege os tokens guardados. Fora do Docker, sem ela, o cofre usa um valor aleatório: o login cai e os tokens somem do painel a cada reinício. |
-| `PUBLIC_URL` | deduzido da requisição | Endereço público do cofre, usado no prompt e nos exemplos. Recomendado em produção. |
-| `TRUST_PROXY` | desligado | Ligue (`1`) atrás de um proxy, para o limite de tentativas de login usar o IP real. Sem proxy, deixe desligado. |
-| `CHUNK_SIZE_MB` | `16` | Tamanho de cada pedaço do upload. Cada pedaço precisa subir antes do tempo-limite do proxy. |
-| `STALE_UPLOAD_HOURS` | `48` | Uploads parados há mais que isso são descartados. |
-| `TIMEZONE` | `America/Sao_Paulo` | Fuso das datas mostradas no painel. |
-| `DATA_DIR` | `./data` (`/data` no Docker) | Onde ficam clientes e backups. |
-| `PORT` | `3000` | Porta HTTP. No Docker Compose, mude a porta no mapeamento do `docker-compose.yml`. |
+| `ADMIN_PASSWORD` | (required) | Dashboard password, at least 12 characters in production. Changing it signs out every open session. |
+| `SESSION_SECRET` | (required in Docker) | Signs the login and protects the stored tokens. Outside Docker, without it, the vault uses a random value: the login drops and tokens disappear from the dashboard on every restart. |
+| `PUBLIC_URL` | taken from the request | Public address of the vault, used in the prompt and examples. Recommended in production. |
+| `TRUST_PROXY` | off | Turn on (`1`) behind a proxy, so the login attempt limit uses the real IP. Without a proxy, leave it off. |
+| `CHUNK_SIZE_MB` | `16` | Size of each upload chunk. Each chunk must upload before the proxy's time limit. |
+| `STALE_UPLOAD_HOURS` | `48` | Uploads idle for longer than this are discarded. |
+| `ALERT_HOURS` | `26` | Hours without a valid backup until the client is in alert. Each client can have its own deadline. |
+| `STATUS_TOKEN` | (empty) | Enables `GET /api/admin/resumo`, read-only. Empty, the route does not exist. |
+| `TIMEZONE` | `America/Sao_Paulo` | Time zone of the dates shown in the dashboard. |
+| `DATA_DIR` | `./data` (`/data` in Docker) | Where clients and backups are kept. |
+| `PORT` | `3000` | HTTP port. With Docker Compose, change the port in the `docker-compose.yml` mapping. |
 
 ## API
 
-Todas as rotas usam o cabeçalho `Authorization: Bearer <token do cliente>`.
+All routes use the `Authorization: Bearer <client token>` header.
 
-| Método | Rota | O que faz |
+| Method | Route | What it does |
 |---|---|---|
-| GET | `/api/ping` | Testa o token. Devolve `{ ok, client, keep, chunkSize }`. |
-| POST | `/api/uploads` | Inicia um upload `{ filename, size, sha256? }` e devolve `{ id, offset, size, chunkSize }`. |
-| PUT | `/api/uploads/:id?offset=N` | Envia os bytes a partir de N (corpo cru, `application/octet-stream`) e devolve `{ id, offset, size }`. |
-| GET | `/api/uploads/:id` | Até onde o cofre já recebeu, para retomar: `{ id, offset, size, chunkSize }`. |
-| POST | `/api/uploads/:id/complete` | Conclui `{ sha256? }` e devolve `{ file, size, status }`. O backup entra como "verificando" e vira "válido" ou "corrompido". Depois disso, o `id` deixa de existir (404). |
-| PUT ou POST | `/api/upload?filename=x&sha256=y` | Upload direto numa requisição só. |
+| GET | `/api/ping` | Tests the token. Returns `{ ok, client, keep, chunkSize }`. |
+| POST | `/api/uploads` | Starts an upload `{ filename, size, sha256? }` and returns `{ id, offset, size, chunkSize }`. |
+| PUT | `/api/uploads/:id?offset=N` | Sends bytes from N (raw body, `application/octet-stream`) and returns `{ id, offset, size }`. |
+| GET | `/api/uploads/:id` | How far the vault has received, to resume: `{ id, offset, size, chunkSize }`. |
+| POST | `/api/uploads/:id/complete` | Completes `{ sha256? }` and returns `{ file, size, status }`. The backup enters as "verificando" (checking) and becomes "válido" or "corrompido" (corrupted). After that, the `id` no longer exists (404). |
+| PUT or POST | `/api/upload?filename=x&sha256=y` | Direct upload in a single request. |
 
-| Código | Quando |
+Two routes do not use the client token:
+
+| Method | Route | What it does |
+|---|---|---|
+| GET or HEAD | `/status` | Public. `200` if everyone is up to date, `503` if some client is in alert. Returns `{ ok, problemas }`. |
+| GET | `/api/admin/resumo` | With `Authorization: Bearer <STATUS_TOKEN>`. Summary of all clients, read-only. |
+
+| Code | When |
 |---|---|
-| `400` | `size` ausente, sha256 ou JSON inválido, pedaço que passa do tamanho declarado |
-| `401` | Token inválido |
-| `404` | Upload não encontrado (id errado, de outro cliente, já concluído ou descartado por inatividade) |
-| `409` | Offset errado (o corpo traz `{ offset }` com a posição certa), pedaço já em andamento ou upload incompleto ao concluir |
-| `413` | Corpo JSON acima de 64 KB. Se aparecer no envio dos pedaços, quem está recusando é o proxy (veja o Nginx acima) |
-| `507` | Disco do cofre sem espaço |
+| `400` | Missing `size`, invalid sha256 or JSON, chunk past the declared size |
+| `401` | Invalid token |
+| `404` | Upload not found (wrong id, another client's, already completed or discarded for inactivity) |
+| `409` | Wrong offset (the body has `{ offset }` with the right position), chunk already in progress, or incomplete upload on completion |
+| `413` | JSON body over 64 KB. If it shows up while sending chunks, the proxy is the one refusing (see Nginx above) |
+| `507` | Vault disk is out of space |
 
-## Estrutura no disco
+## On-disk layout
 
 ```
-DATA_DIR/clientes.json                                clientes, retenção, hash e token cifrado
-DATA_DIR/backups/<cliente>/<data>_<xxxx>__<nome>      os backups
-DATA_DIR/backups/<cliente>/<...>.meta.json            nome original, tamanho, status e sha256
-DATA_DIR/tmp/<id>.part e <id>.json                    uploads em andamento
+DATA_DIR/clientes.json                                clients, retention, hash and encrypted token
+DATA_DIR/backups/<client>/<date>_<xxxx>__<name>       the backups
+DATA_DIR/backups/<client>/<...>.meta.json             original name, size, status and sha256
+DATA_DIR/tmp/<id>.part and <id>.json                  uploads in progress
 ```
 
-Para fazer backup do próprio cofre, copie o `DATA_DIR` e guarde o `SESSION_SECRET` junto. Sem o mesmo segredo, os tokens continuam funcionando, mas não aparecem mais no painel.
+To back up the vault itself, copy `DATA_DIR` and keep the `SESSION_SECRET` with it. Without the same secret, tokens keep working, but no longer show in the dashboard.
 
-## Segurança
+## Security
 
-- O painel tem uma senha só (`ADMIN_PASSWORD`), com limite de 10 tentativas erradas por IP a cada 15 minutos.
-- Os tokens são validados pelo hash sha256. Uma cópia cifrada (AES-256-GCM, chave derivada do `SESSION_SECRET`) fica guardada para o painel poder mostrar o token de novo.
-- Os formulários do painel recusam envios vindos de outros sites, e as páginas não podem ser abertas dentro de iframes.
-- Os backups são guardados como chegam. Se eles têm dados sensíveis, **cifre o arquivo antes de enviar** (por exemplo com `age` ou `gpg`). Assim, nem quem tiver acesso ao servidor do cofre consegue ler.
-- O helper `/cliente/enviar-backup.mjs` é público de propósito: ele não tem segredo nenhum.
-- Encontrou uma falha de segurança? Abra uma issue sem detalhes sensíveis pedindo um contato privado.
+- The dashboard has a single password (`ADMIN_PASSWORD`), limited to 10 wrong attempts per IP every 15 minutes.
+- Tokens are checked by their sha256 hash. An encrypted copy (AES-256-GCM, key derived from `SESSION_SECRET`) is kept so the dashboard can show the token again.
+- Dashboard forms refuse submissions from other sites, and pages cannot be opened inside iframes.
+- The dashboard sends a strict Content-Security-Policy: only the dashboard's own script runs (allowed by its hash) and nothing loads from outside. Behind HTTPS, it also sends HSTS.
+- Backups are stored as they arrive. If they hold sensitive data, **encrypt the file before sending** (for example with `age` or `gpg`). That way, not even someone with access to the vault's server can read it.
+- The `/cliente/enviar-backup.mjs` helper is public on purpose: it holds no secret.
+- Found a security issue? Do not open a public issue: use GitHub's [private vulnerability reporting](https://github.com/caiobarbosa-ads/cofre-backups-publico/security/advisories/new).
 
-## Desenvolvimento
+## Development
 
 ```bash
-ADMIN_PASSWORD=senha-de-teste npm run dev   # http://localhost:3000, dados em ./data
+ADMIN_PASSWORD=test-password npm run dev   # http://localhost:3000, data in ./data
 npm test
 ```
 
-No PowerShell: `$env:ADMIN_PASSWORD="senha-de-teste"; npm run dev`.
+In PowerShell: `$env:ADMIN_PASSWORD="test-password"; npm run dev`.
 
-O código fica em `src/`: `server.js` (rotas), `uploads.js` (upload em pedaços), `verify.js` (sha256 e retenção), `store.js` (clientes e disco) e `ui.js` (telas renderizadas no servidor, sem framework). Contribuições são bem-vindas: abra uma issue ou um pull request.
+The code lives in `src/`: `server.js` (routes), `uploads.js` (chunked upload), `verify.js` (sha256 and retention), `store.js` (clients and disk) and `ui.js` (server-rendered screens, no framework). Tests run on GitHub Actions on every push and pull request. Contributions are welcome: open an issue or a pull request.
 
-## Licença
+## License
 
-[MIT](LICENSE). As fontes IBM Plex em `src/fonts/` usam a [SIL Open Font License](src/fonts/OFL-IBMPlex.txt).
+[MIT](LICENSE). The fonts in `src/fonts/` use the SIL Open Font License: [Inter Tight](src/fonts/OFL-InterTight.txt) and [IBM Plex Mono](src/fonts/OFL-IBMPlex.txt). Icons are from [Lucide](https://lucide.dev) (ISC license).

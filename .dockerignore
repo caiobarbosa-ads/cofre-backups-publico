@@ -8,3 +8,5 @@ docker-compose.yml
 LICENSE
 acessos.md
 .env.*
+docs
+.github
