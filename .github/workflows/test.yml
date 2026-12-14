@@ -99,7 +99,7 @@ jobs:
           node-version: 24
       - run: docker build -t cofre-e2e .
 
-      - name: Sobe o ${{ matrix.proxy }} na porta 443
+      - name: Sobe o ${{ matrix.proxy }} na porta 8443 (a 443 já é usada na máquina do CI)
         run: |
           case ${{ matrix.proxy }} in
             caddy)   docker run -d --name proxy --network host -v "$PWD/test/proxy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 ;;
@@ -113,7 +113,7 @@ jobs:
       - name: Ponta a ponta pelo proxy com HTTPS
         env:
           E2E_DOCKER: cofre-e2e
-          E2E_URL: https://localhost
+          E2E_URL: https://localhost:8443
           E2E_CHUNK_MB: 16
           NODE_TLS_REJECT_UNAUTHORIZED: 0 # certificado de teste
         run: npm run e2e

@@ -506,3 +506,16 @@ test('limpeza apaga uploads abandonados e mantém os recentes', async () => {
   assert.ok(!sobra.includes('direto-abandonado.part'), 'resto de upload direto devia sumir');
   assert.ok(sobra.includes(`${novo.id}.json`) && sobra.includes(`${novo.id}.part`), 'upload recente devia ficar');
 });
+
+test('formulário vindo do PUBLIC_URL é aceito mesmo se o proxy tirar a porta do Host', async () => {
+  const { config } = await import('../src/config.js');
+  const login = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ password: 'senha-teste' }) });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const post = (origin) => fetch(`${base}/clientes`, { method: 'POST', redirect: 'manual', headers: { cookie, origin, host: 'cofre.exemplo' }, body: new URLSearchParams({ name: 'Via proxy', keep: '2' }) });
+  const antes = config.publicUrl;
+  config.publicUrl = 'https://cofre.exemplo:8443';
+  try {
+    assert.equal((await post('https://cofre.exemplo:8443')).status, 303);
+    assert.equal((await post('https://outro.exemplo:8443')).status, 403);
+  } finally { config.publicUrl = antes; }
+});

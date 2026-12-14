@@ -1,7 +1,7 @@
 # Traefik v3 com os padrões (o mesmo proxy do Coolify e do EasyPanel), na frente da porta do teste (3917).
 entryPoints:
   websecure:
-    address: ":443"
+    address: ":8443"
 providers:
   file:
     filename: /etc/traefik/traefik.yml

@@ -48,9 +48,11 @@ async function stopServer() {
 }
 
 let cookie = '';
+let setCookie = '';
 async function login() {
   const r = await fetch(`${BASE}/login`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ password: PASS }) });
-  cookie = r.headers.get('set-cookie').split(';')[0];
+  setCookie = r.headers.get('set-cookie');
+  cookie = setCookie.split(';')[0];
 }
 const panel = (p, opts = {}) => fetch(BASE + p, { redirect: 'manual', ...opts, headers: { cookie, ...(opts.headers || {}) } });
 async function createClient(name, keep) {
@@ -182,8 +184,7 @@ try {
 
   // 13. Atrás do proxy com HTTPS: cookie Secure, HSTS e endereço público no prompt.
   if (PROXY) {
-    const lr = await fetch(`${BASE}/login`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ password: PASS }) });
-    check('cookie de login sai com Secure atrás do proxy', /;\s*Secure/i.test(lr.headers.get('set-cookie') || ''));
+    check('cookie de login sai com Secure atrás do proxy', /;\s*Secure/i.test(setCookie));
     check('HSTS ligado atrás do proxy', /max-age=\d+/.test((await panel('/')).headers.get('strict-transport-security') || ''));
     check('prompt do cliente usa o endereço público', (await (await panel(`/clientes/${b.id}`)).text()).includes(`- URL: ${PROXY}`));
   }

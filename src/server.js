@@ -99,6 +99,8 @@ function langOf(req) {
 function sameOrigin(req) {
   const origin = req.headers.origin;
   if (!origin || origin === 'null') return true;
+  // O endereço público vale sempre: o Nginx com "Host $host" descarta a porta (ex.: :8443) e o Host não bateria.
+  if (config.publicUrl && origin === new URL(config.publicUrl).origin) return true;
   try {
     const host = req.headers['x-forwarded-host'] || req.headers.host;
     return new URL(origin).host === host;

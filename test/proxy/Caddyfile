@@ -1,4 +1,4 @@
-# Igual ao README ("Publicando com HTTPS"), com localhost no lugar do domínio e a porta do teste (3917).
-localhost {
+# Igual ao README ("Publicando com HTTPS"), com localhost:8443 no lugar do domínio (a 443 é ocupada no CI) e a porta do teste (3917).
+localhost:8443 {
     reverse_proxy 127.0.0.1:3917
 }
