@@ -519,3 +519,26 @@ test('formulário vindo do PUBLIC_URL é aceito mesmo se o proxy tirar a porta d
     assert.equal((await post('https://outro.exemplo:8443')).status, 403);
   } finally { config.publicUrl = antes; }
 });
+
+test('trocar ADMIN_PASSWORD derruba as sessões abertas', async () => {
+  const { config } = await import('../src/config.js');
+  const login = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ password: 'senha-teste' }) });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await fetch(`${base}/`, { headers: { cookie }, redirect: 'manual' })).status, 200);
+  const antes = config.adminPassword;
+  config.adminPassword = 'outra-senha-bem-longa';
+  try {
+    assert.equal((await fetch(`${base}/`, { headers: { cookie }, redirect: 'manual' })).status, 303);
+  } finally { config.adminPassword = antes; }
+});
+
+test('limites do envio: JSON acima de 64 KB (413) e pedaço além do tamanho declarado (400)', async () => {
+  const { token } = await store.createClient({ name: 'Cliente Limites', keep: 1 });
+  const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  let res = await fetch(`${base}/api/uploads`, { method: 'POST', headers: h, body: JSON.stringify({ filename: 'x'.repeat(70 * 1024), size: 1 }) });
+  assert.equal(res.status, 413);
+  const up = await (await fetch(`${base}/api/uploads`, { method: 'POST', headers: h, body: JSON.stringify({ filename: 'x.bin', size: 4 }) })).json();
+  res = await fetch(`${base}/api/uploads/${up.id}?offset=0`, { method: 'PUT', headers: { Authorization: h.Authorization }, body: Buffer.alloc(5) });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).offset, 0);
+});

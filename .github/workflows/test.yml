@@ -30,8 +30,10 @@ jobs:
           - os: windows-latest
             sistema: Windows
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - name: Baixa o código
+        uses: actions/checkout@v7
+      - name: Instala o Node
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
       - name: Testes unitários
@@ -46,8 +48,10 @@ jobs:
     name: Docker Compose
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - name: Baixa o código
+        uses: actions/checkout@v7
+      - name: Instala o Node
+        uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -90,8 +94,10 @@ jobs:
     name: Navegadores · Chromium, Firefox e WebKit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - name: Baixa o código
+        uses: actions/checkout@v7
+      - name: Instala o Node
+        uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Instala o Playwright e o axe-core (só para o teste)
@@ -117,8 +123,10 @@ jobs:
           - proxy: traefik
             nome: Traefik
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - name: Baixa o código
+        uses: actions/checkout@v7
+      - name: Instala o Node
+        uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Monta a imagem do cofre

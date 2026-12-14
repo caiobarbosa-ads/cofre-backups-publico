@@ -48,3 +48,12 @@ test('PUBLIC_URL inválida não inicia', () => {
   assert.match(validate({ ADMIN_PASSWORD: 'uma-senha-bem-longa', SESSION_SECRET: secret, PUBLIC_URL: 'backups.exemplo.com' }).out, /PUBLIC_URL/);
   assert.equal(validate({ ADMIN_PASSWORD: 'uma-senha-bem-longa', SESSION_SECRET: secret, PUBLIC_URL: 'https://backups.exemplo.com/' }).out, 'ok');
 });
+
+test('TIMEZONE muda o fuso das datas do painel', () => {
+  const hora = (tz) => spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import('./src/ui.js').then(({ formatDate }) => console.log(formatDate('2026-01-01T12:00:00Z')))`], {
+    cwd: root, env: { ...process.env, ADMIN_PASSWORD: 'x', ...(tz ? { TIMEZONE: tz } : {}) }, encoding: 'utf8',
+  }).stdout.trim();
+  assert.match(hora(), /09:00/); // padrão America/Sao_Paulo (UTC-3)
+  assert.match(hora('Asia/Tokyo'), /21:00/);
+});
