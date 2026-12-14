@@ -20,7 +20,7 @@ export function checkPassword(password) {
   return crypto.timingSafeEqual(a, b);
 }
 
-function parseCookies(req) {
+export function parseCookies(req) {
   const out = {};
   for (const part of String(req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');

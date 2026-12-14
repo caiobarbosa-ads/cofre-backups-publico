@@ -444,3 +444,42 @@ test('/api/admin/resumo: só com STATUS_TOKEN, lista clientes sem tokens', async
   assert.doesNotMatch(texto, new RegExp(token));
   assert.doesNotMatch(texto, /"(token|tokenHash|hash)"\s*:/i);
 });
+
+test('idioma: navegador em inglês ou espanhol, cookie do rodapé vale mais, volta só para página local', async () => {
+  const login = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base }, body: 'password=senha-teste' });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const page = async (headers) => (await fetch(`${base}/`, { headers: { cookie, ...headers } })).text();
+
+  assert.match(await page({ 'accept-language': 'en-US,en;q=0.9' }), /<html lang="en-US">[^]*Sign out[^]*All clients/);
+  assert.match(await page({ 'accept-language': 'es-ES,es;q=0.9' }), /<html lang="es-ES">[^]*Salir[^]*Todos los clientes/);
+  assert.match(await page({ 'accept-language': 'fr-FR' }), /<html lang="pt-BR">[^]*Todos os clientes/);
+  assert.match(await page({ cookie: `${cookie}; lang=es`, 'accept-language': 'en' }), /Todos los clientes/);
+  assert.match(await page({ cookie: `${cookie}; lang=toString` }), /<html lang="pt-BR">/); // cookie inventado cai no padrão
+
+  // o login (sem sessão) também traduz, inclusive a mensagem de erro do servidor
+  const bad = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base, 'accept-language': 'en' }, body: 'password=errada' });
+  assert.match(await bad.text(), /Wrong password\./);
+
+  const pick = (referer) => fetch(`${base}/idioma/en`, { redirect: 'manual', headers: referer ? { referer } : {} });
+  let res = await pick(`${base}/clientes/x?a=1`);
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('location'), '/clientes/x');
+  assert.match(res.headers.get('set-cookie'), /^lang=en;[^]*HttpOnly/);
+  assert.equal((await pick('https://outro-site.example/roubo')).headers.get('location'), '/roubo');
+  assert.equal((await pick(`${base}//outro-site.example`)).headers.get('location'), '/');
+  assert.equal((await pick()).headers.get('location'), '/');
+});
+
+test('gravar JSON enquanto outro lê o mesmo arquivo não falha (Windows dá EPERM no rename)', async () => {
+  const file = path.join(dataDir, 'disputa.json');
+  await store.writeJson(file, { n: 0 });
+  let stop = false;
+  const reader = (async () => { while (!stop) await store.readJson(file); })();
+  try {
+    for (let n = 1; n <= 300; n++) await store.writeJson(file, { n });
+  } finally {
+    stop = true;
+    await reader;
+  }
+  assert.deepEqual(await store.readJson(file), { n: 300 });
+});

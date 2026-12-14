@@ -5,19 +5,19 @@
 [![Tests](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml/badge.svg)](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-![Cofre de Backups dashboard with the client list, alerts and disk usage](docs/img/painel.png)
+![Cofre de Backups dashboard with the client list, alerts and disk usage](docs/img/en/painel.png)
 
 A small, self-hosted dashboard that receives the backup files of your systems and keeps **the last N of each one**. When a new valid backup arrives, the oldest ones beyond N are deleted automatically.
 
 Made for people running a few systems (on a VPS, Coolify, EasyPanel, Vercel with cron…) who want one simple place of their own to keep backups, without depending on S3, Google Drive or a paid service.
 
-> **The interface is in Brazilian Portuguese.** The code, the API and this documentation work the same in any language. "Cofre de Backups" means "Backup Vault".
+> **The panel speaks English, Portuguese and Spanish.** It follows the browser language, and the footer has a switcher. The prompt for agents comes in the same language. "Cofre de Backups" means "Backup Vault".
 
 - **Zero dependencies**: plain Node, no database and no build step. Clients live in a JSON file and backups on disk.
 - **No size limit**: uploads go in chunks and resume where they stopped if the connection drops. Already used with backups of several GB.
 - **Integrity checked**: the vault computes the sha256 of each backup and compares it with the one the system sent. A corrupted backup does not count toward retention, so it never pushes out the good ones.
 - **Safe retention**: valid backups are never deleted until there are N valid ones. Corrupted ones are also capped at the N most recent, so a broken system cannot fill the disk. Lowering N shows which backups will go and asks for confirmation.
-- **Late-backup alerts**: if a system goes past its deadline without a valid backup, or sends a corrupted one, it shows as **Atrasado** (late) in the dashboard and the `/status` route answers 503 for your monitor (Uptime Kuma, UptimeRobot…).
+- **Late-backup alerts**: if a system goes past its deadline without a valid backup, or sends a corrupted one, it shows as **Overdue** or **Corrupted** in the dashboard and the `/status` route answers 503 for your monitor (Uptime Kuma, UptimeRobot…).
 - **One token per system**: each client uploads with its own token and only sees its own uploads.
 - **Ready-made prompt for AI agents**: each client page has a prompt to paste into Claude Code, Codex or similar, opened in the system's project. The agent implements generating, sending and scheduling the backup.
 
@@ -136,7 +136,7 @@ Coolify and EasyPanel already do this with their Traefik. Just remember that Coo
 4. Test the connection: `curl -H "Authorization: Bearer <token>" https://backups.yourdomain.com/api/ping`.
 5. After the first upload, check that the backup shows as **Válido** (valid) in the dashboard.
 
-![Client page with the ready-made prompt and the token](docs/img/cliente.png)
+![Client page with the ready-made prompt and the token](docs/img/en/cliente.png)
 
 > The prompt carries the token in plain text. When you paste it into the agent, the token goes to the AI provider. If that bothers you, delete the token line before pasting and set `BACKUP_TOKEN` directly in the system's environment.
 
@@ -179,7 +179,7 @@ Use this only for files that upload in less than 1 minute, because proxies like 
 
 ## Alerts and monitoring
 
-Each client has a deadline: if it goes `ALERT_HOURS` hours (default 26, one day plus some slack) without a valid backup, or if the last checked backup is corrupted, the client is in alert. It shows in red as **Atrasado** in the list and in a notice at the top of the dashboard. A new client counts the deadline from its creation.
+Each client has a deadline: if it goes `ALERT_HOURS` hours (default 26, one day plus some slack) without a valid backup, or if the last checked backup is corrupted, the client is in alert. It shows in red, as **Overdue** or **Corrupted**, in the list and in a notice at the top of the dashboard. A new client counts the deadline from its creation.
 
 The deadline can differ per client: on its page, under **Configuração**, fill in **Alertar após (horas)** (alert after, in hours). Use it for systems that may go days without sending, like a computer that is off on weekends. Leave it empty to go back to the default.
 
@@ -194,7 +194,7 @@ Want to build your own dashboard? Set `STATUS_TOKEN` and call `GET /api/admin/re
 
 The dashboard also works on phones:
 
-<img src="docs/img/celular.png" alt="Cofre de Backups dashboard on a phone" width="300">
+<img src="docs/img/en/celular.png" alt="Cofre de Backups dashboard on a phone" width="300">
 
 ## Restoring a backup
 
@@ -290,7 +290,7 @@ npm test
 
 In PowerShell: `$env:ADMIN_PASSWORD="test-password"; npm run dev`.
 
-The code lives in `src/`: `server.js` (routes), `uploads.js` (chunked upload), `verify.js` (sha256 and retention), `store.js` (clients and disk) and `ui.js` (server-rendered screens, no framework). Tests run on GitHub Actions on every push and pull request. Contributions are welcome: open an issue or a pull request.
+The code lives in `src/`: `server.js` (routes), `uploads.js` (chunked upload), `verify.js` (sha256 and retention), `store.js` (clients and disk), `ui.js` (server-rendered screens, no framework) and `i18n.js` (English and Spanish translations; the Portuguese text is the key). The README images come from `npm run screenshots`, which uses sample data and needs Chrome. Tests run on GitHub Actions on every push and pull request. Contributions are welcome: open an issue or a pull request.
 
 ## License
 

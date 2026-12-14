@@ -5,7 +5,7 @@
 [![Testes](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml/badge.svg)](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 
-![Painel do Cofre de Backups com a lista de clientes, alertas e uso do disco](docs/img/painel.png)
+![Painel do Cofre de Backups com a lista de clientes, alertas e uso do disco](docs/img/pt/painel.png)
 
 Um painel pequeno e auto-hospedado que recebe os arquivos de backup dos seus sistemas e guarda **os últimos N de cada um**. Quando chega um backup novo e válido, os mais antigos que passam de N são apagados sozinhos.
 
@@ -15,8 +15,9 @@ Feito para quem tem alguns sistemas rodando (em VPS, Coolify, EasyPanel, Vercel 
 - **Sem limite de tamanho**: o upload vai em pedaços e retoma de onde parou se a conexão cair. Já foi usado com backups de vários GB.
 - **Integridade conferida**: o sha256 de cada backup é calculado no cofre e comparado com o que o sistema enviou. Um backup corrompido não conta para a retenção, então nunca derruba os bons.
 - **Retenção segura**: nunca apaga backups válidos enquanto não houver N válidos. Corrompidos também ficam limitados aos N mais recentes, para um sistema com problema não encher o disco. Diminuir o N mostra quais backups vão sair e pede confirmação.
-- **Alertas de atraso**: se um sistema passa do prazo sem mandar backup válido, ou manda um corrompido, ele aparece como **Atrasado** no painel e a rota `/status` responde 503 para o seu monitor (Uptime Kuma, UptimeRobot…).
+- **Alertas de atraso**: se um sistema passa do prazo sem mandar backup válido, ou manda um corrompido, ele aparece como **Atrasado** ou **Corrompido** no painel e a rota `/status` responde 503 para o seu monitor (Uptime Kuma, UptimeRobot…).
 - **Um token por sistema**: cada cliente envia com o próprio token e só enxerga os próprios uploads.
+- **Em português, inglês e espanhol**: o painel segue o idioma do navegador e tem um seletor no rodapé. O prompt para agentes sai no mesmo idioma.
 - **Prompt pronto para agentes de IA**: a página de cada cliente traz um prompt para colar no Claude Code, Codex ou similar, aberto no projeto do sistema. O agente implementa a geração, o envio e o agendamento do backup.
 
 ## Como funciona
@@ -134,7 +135,7 @@ Coolify e EasyPanel já fazem isso com o Traefik deles. Só lembre que o Traefik
 4. Teste a conexão: `curl -H "Authorization: Bearer <token>" https://backups.seudominio.com/api/ping`.
 5. Depois do primeiro envio, confira se o backup aparece como **Válido** no painel.
 
-![Página de um cliente com o prompt pronto e o token](docs/img/cliente.png)
+![Página de um cliente com o prompt pronto e o token](docs/img/pt/cliente.png)
 
 > O prompt leva o token em texto. Ao colar no agente, o token vai para o provedor da IA. Se isso incomoda, apague a linha do token antes de colar e configure `BACKUP_TOKEN` direto no ambiente do sistema.
 
@@ -177,7 +178,7 @@ Use isso só para arquivos que sobem em menos de 1 minuto, porque proxies como o
 
 ## Alertas e monitoramento
 
-Cada cliente tem um prazo: se passar de `ALERT_HOURS` horas (padrão 26, um dia e uma folga) sem backup válido, ou se o último backup verificado vier corrompido, o cliente entra em alerta. Ele aparece em vermelho, como **Atrasado**, na lista e num aviso no topo do painel. Cliente novo conta o prazo desde a criação.
+Cada cliente tem um prazo: se passar de `ALERT_HOURS` horas (padrão 26, um dia e uma folga) sem backup válido, ou se o último backup verificado vier corrompido, o cliente entra em alerta. Ele aparece em vermelho, como **Atrasado** ou **Corrompido**, na lista e num aviso no topo do painel. Cliente novo conta o prazo desde a criação.
 
 O prazo pode ser diferente por cliente: na página dele, em **Configuração**, preencha **Alertar após (horas)**. Use isso para quem pode ficar dias sem enviar, como um computador desligado no fim de semana. Vazio volta ao padrão.
 
@@ -192,7 +193,7 @@ Quer montar um painel próprio? Defina `STATUS_TOKEN` e use `GET /api/admin/resu
 
 O painel também funciona no celular:
 
-<img src="docs/img/celular.png" alt="Painel do Cofre de Backups no celular" width="300">
+<img src="docs/img/pt/celular.png" alt="Painel do Cofre de Backups no celular" width="300">
 
 ## Restaurando um backup
 
@@ -288,7 +289,7 @@ npm test
 
 No PowerShell: `$env:ADMIN_PASSWORD="senha-de-teste"; npm run dev`.
 
-O código fica em `src/`: `server.js` (rotas), `uploads.js` (upload em pedaços), `verify.js` (sha256 e retenção), `store.js` (clientes e disco) e `ui.js` (telas renderizadas no servidor, sem framework). Os testes rodam no GitHub Actions a cada push e pull request. Contribuições são bem-vindas: abra uma issue ou um pull request.
+O código fica em `src/`: `server.js` (rotas), `uploads.js` (upload em pedaços), `verify.js` (sha256 e retenção), `store.js` (clientes e disco), `ui.js` (telas renderizadas no servidor, sem framework) e `i18n.js` (traduções para inglês e espanhol; a chave é o texto em português). As imagens do README saem de `npm run screenshots`, que usa dados de exemplo e precisa do Chrome. Os testes rodam no GitHub Actions a cada push e pull request. Contribuições são bem-vindas: abra uma issue ou um pull request.
 
 ## Licença
 

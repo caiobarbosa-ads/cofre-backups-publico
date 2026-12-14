@@ -7,6 +7,7 @@ import { config, validateConfig } from './config.js';
 import * as store from './store.js';
 import * as auth from './auth.js';
 import * as ui from './ui.js';
+import { pickLang } from './i18n.js';
 import {
   HttpError, appendChunk, cleanupStaleUploads, completeUpload, listPendingUploads, oneShotUpload, startUpload, uploadStatus,
 } from './uploads.js';
@@ -88,6 +89,10 @@ function baseUrl(req) {
   if (config.publicUrl) return config.publicUrl;
   const proto = auth.isHttps(req) ? 'https' : 'http';
   return `${proto}://${req.headers['x-forwarded-host'] || req.headers.host}`;
+}
+
+function langOf(req) {
+  try { return pickLang(req, auth.parseCookies(req)); } catch { return pickLang(req, {}); } // cookie malformado
 }
 
 // Bloqueia POST do painel vindo de outro site.
@@ -224,16 +229,26 @@ async function clientData(id) {
 async function handlePanel(req, res, url) {
   const p = url.pathname;
   const method = req.method;
+  const lang = langOf(req);
+
+  // Troca de idioma pelo rodapé: grava o cookie e volta para a página de onde veio.
+  const pickedLang = /^\/idioma\/(pt|en|es)$/.exec(p);
+  if (pickedLang && method === 'GET') {
+    let back = '/';
+    try { back = new URL(req.headers.referer).pathname; } catch {}
+    if (!back.startsWith('/') || back.startsWith('//') || back.startsWith('/idioma/')) back = '/'; // nunca para outro site
+    return redirect(res, back, { 'Set-Cookie': `lang=${pickedLang[1]}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax` });
+  }
 
   if (p === '/login') {
-    if (method === 'GET') return auth.isLoggedIn(req) ? redirect(res, '/') : send(res, 200, ui.loginPage());
+    if (method === 'GET') return auth.isLoggedIn(req) ? redirect(res, '/') : send(res, 200, ui.loginPage(undefined, lang));
     if (method === 'POST') {
       const ip = clientIp(req);
-      if (auth.loginBlocked(ip)) return send(res, 429, ui.loginPage('Muitas tentativas. Espere 15 minutos.'));
+      if (auth.loginBlocked(ip)) return send(res, 429, ui.loginPage('Muitas tentativas. Espere 15 minutos.', lang));
       const form = await readForm(req);
       if (!auth.checkPassword(form.get('password'))) {
         auth.registerFailure(ip);
-        return send(res, 401, ui.loginPage('Senha incorreta.'));
+        return send(res, 401, ui.loginPage('Senha incorreta.', lang));
       }
       auth.clearFailures(ip);
       return redirect(res, '/', { 'Set-Cookie': auth.sessionCookie(req) });
@@ -241,13 +256,13 @@ async function handlePanel(req, res, url) {
   }
 
   if (!auth.isLoggedIn(req)) {
-    return method === 'GET' ? redirect(res, '/login') : send(res, 401, ui.loginPage('Sessão expirada. Entre de novo.'));
+    return method === 'GET' ? redirect(res, '/login') : send(res, 401, ui.loginPage('Sessão expirada. Entre de novo.', lang));
   }
-  if (method === 'POST' && !sameOrigin(req)) return send(res, 403, ui.errorPage(403, 'Origem não permitida.'));
+  if (method === 'POST' && !sameOrigin(req)) return send(res, 403, ui.errorPage(403, 'Origem não permitida.', lang));
 
   if (p === '/logout' && method === 'POST') return redirect(res, '/login', { 'Set-Cookie': auth.clearCookie() });
 
-  if (p === '/' && method === 'GET') return send(res, 200, ui.homePage(await homeData()));
+  if (p === '/' && method === 'GET') return send(res, 200, ui.homePage({ ...(await homeData()), lang }));
 
   if (p === '/clientes' && method === 'POST') {
     const form = await readForm(req);
@@ -255,14 +270,14 @@ async function handlePanel(req, res, url) {
       const { client } = await store.createClient({ name: form.get('name'), keep: form.get('keep') });
       return redirect(res, `/clientes/${client.id}`);
     } catch (err) {
-      return send(res, 400, ui.homePage({ ...(await homeData()), error: err.message }));
+      return send(res, 400, ui.homePage({ ...(await homeData()), error: err.message, lang }));
     }
   }
 
   let m;
   if ((m = /^\/clientes\/([a-z0-9-]+)$/.exec(p))) {
     const id = m[1];
-    if (method === 'GET') return send(res, 200, ui.clientPage({ ...(await clientData(id)), baseUrl: baseUrl(req) }));
+    if (method === 'GET') return send(res, 200, ui.clientPage({ ...(await clientData(id)), baseUrl: baseUrl(req), lang }));
     if (method === 'POST') {
       const form = await readForm(req);
       try {
@@ -271,13 +286,13 @@ async function handlePanel(req, res, url) {
           const toRemove = await store.previewRetention(id, form.get('keep'));
           if (toRemove.length) {
             const values = { name: form.get('name'), keep: form.get('keep'), alertHours: form.get('alertHours') };
-            return send(res, 200, ui.clientPage({ ...(await clientData(id)), baseUrl: baseUrl(req), confirmKeep: { values, toRemove } }));
+            return send(res, 200, ui.clientPage({ ...(await clientData(id)), baseUrl: baseUrl(req), confirmKeep: { values, toRemove }, lang }));
           }
         }
         await store.updateClient(id, { name: form.get('name'), keep: form.get('keep'), alertHours: form.get('alertHours') });
         return redirect(res, `/clientes/${id}`);
       } catch (err) {
-        return send(res, 400, ui.clientPage({ ...(await clientData(id)), baseUrl: baseUrl(req), error: err.message }));
+        return send(res, 400, ui.clientPage({ ...(await clientData(id)), baseUrl: baseUrl(req), error: err.message, lang }));
       }
     }
   }
@@ -290,7 +305,7 @@ async function handlePanel(req, res, url) {
   if ((m = /^\/clientes\/([a-z0-9-]+)\/excluir$/.exec(p)) && method === 'POST') {
     const form = await readForm(req);
     if (form.get('confirm') !== m[1]) {
-      return send(res, 400, ui.clientPage({ ...(await clientData(m[1])), baseUrl: baseUrl(req), error: `Para excluir, digite exatamente "${m[1]}".` }));
+      return send(res, 400, ui.clientPage({ ...(await clientData(m[1])), baseUrl: baseUrl(req), error: `Para excluir, digite exatamente "${m[1]}".`, lang }));
     }
     await store.deleteClient(m[1]);
     return redirect(res, '/');
@@ -308,7 +323,7 @@ async function handlePanel(req, res, url) {
     return redirect(res, `/clientes/${m[1]}`);
   }
 
-  return send(res, 404, ui.errorPage(404, 'Página não encontrada.'));
+  return send(res, 404, ui.errorPage(404, 'Página não encontrada.', lang));
 }
 
 // ---------- servidor ----------
@@ -349,7 +364,7 @@ export function createServer() {
       if (status === 500) console.error(err);
       if (res.headersSent) return res.destroy();
       if (url.pathname.startsWith('/api/')) return json(res, status, { error: err.message, ...(err.extra || {}) });
-      return send(res, status, ui.errorPage(status, status === 500 ? 'Erro interno.' : err.message));
+      return send(res, status, ui.errorPage(status, status === 500 ? 'Erro interno.' : err.message, langOf(req)));
     }
   });
   // Uploads de muitos GB levam horas: sem limite de tempo por requisição.

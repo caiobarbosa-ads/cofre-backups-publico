@@ -5,19 +5,19 @@
 [![Pruebas](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml/badge.svg)](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
 
-![Panel del Cofre de Backups con la lista de clientes, alertas y uso del disco](docs/img/painel.png)
+![Panel del Cofre de Backups con la lista de clientes, alertas y uso del disco](docs/img/es/painel.png)
 
 Un panel pequeño y autoalojado que recibe los archivos de backup de tus sistemas y guarda **los últimos N de cada uno**. Cuando llega un backup nuevo y válido, los más antiguos que pasan de N se borran solos.
 
 Hecho para quien tiene algunos sistemas funcionando (en un VPS, Coolify, EasyPanel, Vercel con cron…) y quiere un lugar único, simple y propio para guardar los backups, sin depender de S3, Google Drive ni de un servicio de pago.
 
-> **La interfaz está en portugués de Brasil.** El código, la API y esta documentación funcionan igual en cualquier idioma. "Cofre de Backups" significa "Bóveda de Backups".
+> **El panel está en español, inglés y portugués.** Sigue el idioma del navegador y tiene un selector en el pie de página. El prompt para agentes sale en el mismo idioma. "Cofre de Backups" significa "Bóveda de Backups".
 
 - **Cero dependencias**: Node puro, sin base de datos y sin build. Los clientes quedan en un JSON y los backups en el disco.
 - **Sin límite de tamaño**: la subida va en partes y continúa donde se detuvo si la conexión se cae. Ya se usó con backups de varios GB.
 - **Integridad verificada**: el cofre calcula el sha256 de cada backup y lo compara con el que envió el sistema. Un backup corrupto no cuenta para la retención, así que nunca desplaza a los buenos.
 - **Retención segura**: nunca borra backups válidos mientras no haya N válidos. Los corruptos también se limitan a los N más recientes, para que un sistema con problemas no llene el disco. Bajar el N muestra qué backups se irán y pide confirmación.
-- **Alertas de retraso**: si un sistema pasa el plazo sin enviar un backup válido, o envía uno corrupto, aparece como **Atrasado** en el panel y la ruta `/status` responde 503 para tu monitor (Uptime Kuma, UptimeRobot…).
+- **Alertas de retraso**: si un sistema pasa el plazo sin enviar un backup válido, o envía uno corrupto, aparece como **Atrasado** o **Dañado** en el panel y la ruta `/status` responde 503 para tu monitor (Uptime Kuma, UptimeRobot…).
 - **Un token por sistema**: cada cliente envía con su propio token y solo ve sus propias subidas.
 - **Prompt listo para agentes de IA**: la página de cada cliente trae un prompt para pegar en Claude Code, Codex o similar, abierto en el proyecto del sistema. El agente implementa la generación, el envío y la programación del backup.
 
@@ -136,7 +136,7 @@ Coolify y EasyPanel ya lo hacen con su Traefik. Solo recuerda que el Traefik de 
 4. Prueba la conexión: `curl -H "Authorization: Bearer <token>" https://backups.tudominio.com/api/ping`.
 5. Después del primer envío, comprueba que el backup aparece como **Válido** en el panel.
 
-![Página de un cliente con el prompt listo y el token](docs/img/cliente.png)
+![Página de un cliente con el prompt listo y el token](docs/img/es/cliente.png)
 
 > El prompt lleva el token en texto. Al pegarlo en el agente, el token va al proveedor de la IA. Si eso te molesta, borra la línea del token antes de pegar y configura `BACKUP_TOKEN` directamente en el entorno del sistema.
 
@@ -179,7 +179,7 @@ curl -T backup.dump -H "Authorization: Bearer bk_..." "https://backups.tudominio
 
 ## Alertas y monitoreo
 
-Cada cliente tiene un plazo: si pasan `ALERT_HOURS` horas (por defecto 26, un día y un margen) sin backup válido, o si el último backup verificado sale corrupto, el cliente entra en alerta. Aparece en rojo, como **Atrasado**, en la lista y en un aviso arriba en el panel. Un cliente nuevo cuenta el plazo desde su creación.
+Cada cliente tiene un plazo: si pasan `ALERT_HOURS` horas (por defecto 26, un día y un margen) sin backup válido, o si el último backup verificado sale corrupto, el cliente entra en alerta. Aparece en rojo, como **Atrasado** o **Dañado**, en la lista y en un aviso arriba en el panel. Un cliente nuevo cuenta el plazo desde su creación.
 
 El plazo puede ser distinto por cliente: en su página, en **Configuração**, completa **Alertar após (horas)** (alertar después de, en horas). Úsalo para sistemas que pueden pasar días sin enviar, como una computadora apagada el fin de semana. Vacío vuelve al valor por defecto.
 
@@ -194,7 +194,7 @@ Solo informa la cantidad; los nombres quedan en el panel.
 
 El panel también funciona en el celular:
 
-<img src="docs/img/celular.png" alt="Panel del Cofre de Backups en el celular" width="300">
+<img src="docs/img/es/celular.png" alt="Panel del Cofre de Backups en el celular" width="300">
 
 ## Restaurar un backup
 
@@ -290,7 +290,7 @@ npm test
 
 En PowerShell: `$env:ADMIN_PASSWORD="clave-de-prueba"; npm run dev`.
 
-El código está en `src/`: `server.js` (rutas), `uploads.js` (subida en partes), `verify.js` (sha256 y retención), `store.js` (clientes y disco) y `ui.js` (pantallas renderizadas en el servidor, sin framework). Las pruebas corren en GitHub Actions en cada push y pull request. Las contribuciones son bienvenidas: abre un issue o un pull request.
+El código está en `src/`: `server.js` (rutas), `uploads.js` (subida en partes), `verify.js` (sha256 y retención), `store.js` (clientes y disco), `ui.js` (pantallas renderizadas en el servidor, sin framework) e `i18n.js` (traducciones al inglés y al español; la clave es el texto en portugués). Las imágenes del README salen de `npm run screenshots`, que usa datos de ejemplo y necesita Chrome. Las pruebas corren en GitHub Actions en cada push y pull request. Las contribuciones son bienvenidas: abre un issue o un pull request.
 
 ## Licencia
 
