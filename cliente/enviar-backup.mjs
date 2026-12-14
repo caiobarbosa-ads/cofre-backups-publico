@@ -75,6 +75,7 @@ export async function enviarBackup(arquivo, { url, token, nome, tentativas = 10,
         try {
           await hashAte(offset);
           const { bytesRead } = await fh.read(buffer, 0, n, offset);
+          if (bytesRead < Math.min(n, size - offset)) throw Object.assign(new Error('O arquivo mudou durante o envio. Gere o backup de novo.'), { status: 400 });
           const pedaco = buffer.subarray(0, bytesRead);
           const r = await api('PUT', `/api/uploads/${up.id}?offset=${offset}`, { body: pedaco });
           if (r.offset === offset + bytesRead && hashedUpTo === offset) {

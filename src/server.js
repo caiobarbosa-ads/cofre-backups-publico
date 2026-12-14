@@ -92,7 +92,7 @@ function baseUrl(req) {
 }
 
 function langOf(req) {
-  try { return pickLang(req, auth.parseCookies(req)); } catch { return pickLang(req, {}); } // cookie malformado
+  return pickLang(req, auth.parseCookies(req));
 }
 
 // Bloqueia POST do painel vindo de outro site.
@@ -246,8 +246,9 @@ async function handlePanel(req, res, url) {
     if (method === 'GET') return auth.isLoggedIn(req) ? redirect(res, '/') : send(res, 200, ui.loginPage(undefined, lang));
     if (method === 'POST') {
       const ip = clientIp(req);
-      if (auth.loginBlocked(ip)) return send(res, 429, ui.loginPage('Muitas tentativas. Espere 15 minutos.', lang));
       const form = await readForm(req);
+      // Checa depois de ler o corpo: entre a checagem e o registro do erro não pode haver await, senão pedidos em paralelo furam o limite.
+      if (auth.loginBlocked(ip)) return send(res, 429, ui.loginPage('Muitas tentativas. Espere 15 minutos.', lang));
       if (!auth.checkPassword(form.get('password'))) {
         auth.registerFailure(ip);
         return send(res, 401, ui.loginPage('Senha incorreta.', lang));
@@ -343,7 +344,8 @@ async function sendFont(res, name) {
 
 export function createServer() {
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://local');
+    let url;
+    try { url = new URL(req.url, 'http://local'); } catch { return send(res, 400, 'Endereço inválido.'); } // ex.: "GET http://[" derrubaria o processo
     // HSTS só quando a requisição chegou por HTTPS (direto ou pelo proxy); em http local não vale.
     if (auth.isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     try {

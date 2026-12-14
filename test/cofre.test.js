@@ -542,3 +542,50 @@ test('limites do envio: JSON acima de 64 KB (413) e pedaço além do tamanho dec
   assert.equal(res.status, 400);
   assert.equal((await res.json()).offset, 0);
 });
+
+test('URL malformada recebe 400 e não derruba o servidor', async () => {
+  const net = await import('node:net');
+  const { port } = server.address();
+  const resposta = await new Promise((resolve, reject) => {
+    const s = net.connect(port, '127.0.0.1', () => s.end('GET http://[ HTTP/1.1\r\nHost: x\r\n\r\n'));
+    let out = ''; s.on('data', (d) => { out += d; }); s.on('end', () => resolve(out)); s.on('error', reject);
+  });
+  assert.match(resposta, /^HTTP\/1\.1 400/);
+  assert.equal((await fetch(`${base}/health`)).status, 200);
+});
+
+test('cookie malformado de outro sistema não trava o painel', async () => {
+  const res = await fetch(`${base}/login`, { headers: { cookie: 'outro=%; lang=en' } });
+  assert.equal(res.status, 200);
+});
+
+test('senhas erradas em paralelo não passam do limite de 10', async () => {
+  // Como um atacante faria: abre 30 conexões, manda os cabeçalhos e só depois os corpos.
+  const net = await import('node:net');
+  const auth = await import('../src/auth.js');
+  const { port } = server.address();
+  const corpo = 'password=errada';
+  const socks = await Promise.all(Array.from({ length: 30 }, () => new Promise((resolve) => {
+    const s = net.connect(port, '127.0.0.1', () => {
+      s.write(`POST /login HTTP/1.1\r\nHost: x\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: ${corpo.length}\r\nConnection: close\r\n\r\n`);
+      resolve(s);
+    });
+  })));
+  await new Promise((r) => setTimeout(r, 200));
+  const status = await Promise.all(socks.map((s) => new Promise((resolve) => {
+    let out = ''; s.on('data', (d) => { out += d; }); s.on('end', () => resolve(out.slice(9, 12)));
+    s.end(corpo);
+  })));
+  auth.clearFailures('127.0.0.1');
+  auth.clearFailures('::ffff:127.0.0.1');
+  assert.equal(status.filter((c) => c === '401').length, 10);
+});
+
+test('helper desiste se o arquivo encolhe durante o envio, em vez de girar para sempre', async () => {
+  const { token } = await store.createClient({ name: 'Cliente Encolhe', keep: 1 });
+  const { p } = await tmpFile(2.5 * 1024 * 1024);
+  let cortou = false;
+  const envio = enviarBackup(p, { url: base, token, aoProgredir: () => { if (!cortou) { cortou = true; return fs.truncate(p, 1024 * 1024); } } });
+  const limite = new Promise((_, rej) => setTimeout(() => rej(new Error('travou')), 10_000).unref());
+  await assert.rejects(Promise.race([envio, limite]), /mudou/);
+});
