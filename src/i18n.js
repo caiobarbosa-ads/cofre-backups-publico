@@ -178,7 +178,7 @@ const ES = {
   'Excluir este backup? Não dá para desfazer.': '¿Eliminar este backup? No se puede deshacer.',
   'Excluir': 'Eliminar',
   '{received} de {size} ({pct}%)': '{received} de {size} ({pct}%)',
-  'Guarda os últimos {keep} backups válidos e apaga os mais antigos sozinho.': 'Guarda los últimos {keep} backups válidos y borra los más antiguos solo.',
+  'Guarda os últimos {keep} backups válidos e apaga os mais antigos sozinho.': 'Guarda los últimos {keep} backups válidos y borra los más antiguos automáticamente.',
   'Nenhum': 'Ninguno',
   'Ainda não chegou nada.': 'Aún no ha llegado nada.',
   '1 arquivo guardado': '1 archivo guardado',
