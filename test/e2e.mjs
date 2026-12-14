@@ -1,6 +1,7 @@
 // Teste de ponta a ponta das promessas do README, com o servidor real em processo separado.
 // Uso: npm run e2e                                  (servidor com o Node desta máquina)
 //      E2E_DOCKER=<imagem> npm run e2e              (servidor dentro do contêiner Docker)
+//      E2E_URL=https://localhost E2E_CHUNK_MB=16    (tudo passa por um proxy com HTTPS na frente da porta 3917)
 import { spawn, execFileSync } from 'node:child_process';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -13,9 +14,12 @@ const IMAGE = process.env.E2E_DOCKER || '';
 const DATA = await fsp.mkdtemp(path.join(os.tmpdir(), 'cofre-e2e-dados-'));
 const SRC = await fsp.mkdtemp(path.join(os.tmpdir(), 'cofre-e2e-origem-'));
 const PORT = 3917;
-const BASE = `http://127.0.0.1:${PORT}`;
+const PROXY = process.env.E2E_URL || '';
+const BASE = PROXY || `http://127.0.0.1:${PORT}`;
+const MB = Number(process.env.E2E_CHUNK_MB || 1) * 1024 * 1024; // tamanho do pedaço: os arquivos crescem junto
 const PASS = 'senha-de-teste-e2e';
-const ENV = { DATA_DIR: DATA, ADMIN_PASSWORD: PASS, SESSION_SECRET: 'x'.repeat(64), CHUNK_SIZE_MB: '1', ALERT_HOURS: '26' };
+const ENV = { DATA_DIR: DATA, ADMIN_PASSWORD: PASS, SESSION_SECRET: 'x'.repeat(64), CHUNK_SIZE_MB: String(MB / 1048576), ALERT_HOURS: '26',
+  ...(PROXY && { TRUST_PROXY: '1', PUBLIC_URL: PROXY }) };
 
 const results = [];
 const check = (name, ok, extra = '') => { results.push({ name, ok }); console.log(`${ok ? 'OK    ' : 'FALHOU'} ${name}${extra ? ` (${extra})` : ''}`); };
@@ -68,6 +72,10 @@ async function waitVerified(id, n) {
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 console.log(IMAGE ? `Servidor: contêiner Docker da imagem ${IMAGE}` : `Servidor: Node ${process.version} em ${process.platform}`);
+if (PROXY) console.log(`Acesso pelo proxy em ${PROXY}, pedaços de ${MB / 1048576} MB`);
+// Texto em português que vazou para a página em inglês ou espanhol (ã, õ, ç, â, ê e ô não existem nessas línguas).
+const ptLeaks = (html) => [...new Set(html.replace(/<nav class="langs"[\s\S]*?<\/nav>/, '').replace(/<[^>]+>/g, ' ')
+  .match(/[^\s"'(]*[ãõçâêôÃÕÇÂÊÔ][^\s"'),.:]*/g) || [])];
 try {
   await startServer();
   await login();
@@ -76,20 +84,20 @@ try {
   // 1. Envio em pedaços com o helper, sha256 conferido.
   const a = await createClient('Loja Virtual', 2);
   const file = path.join(SRC, 'grande.bin');
-  const data = crypto.randomBytes(12 * 1024 * 1024 + 123);
+  const data = crypto.randomBytes(12 * MB + 123);
   await fsp.writeFile(file, data);
   const r1 = await enviarBackup(file, { url: BASE, token: a.token, tentativas: 3 });
   let m = await waitVerified(a.id, 1);
-  check('envio de 12 MB em pedaços de 1 MB chega válido', m.length === 1 && m[0].status === 'ok' && m[0].sha256 === sha(data) && r1.sha256 === sha(data));
+  check(`envio de ${12 * MB / 1048576} MB em pedaços de ${MB / 1048576} MB chega válido`, m.length === 1 && m[0].status === 'ok' && m[0].sha256 === sha(data) && r1.sha256 === sha(data));
 
   // 2. Retomada: derruba o servidor no meio do envio e sobe de novo.
-  const data2 = crypto.randomBytes(20 * 1024 * 1024);
+  const data2 = crypto.randomBytes(20 * MB);
   const file2 = path.join(SRC, 'grande2.bin');
   await fsp.writeFile(file2, data2);
   let killedAt = 0;
   const envio = enviarBackup(file2, {
     url: BASE, token: a.token, tentativas: 10,
-    aoProgredir: ({ enviado }) => { if (!killedAt && enviado >= 8 * 1024 * 1024) killedAt = enviado; },
+    aoProgredir: ({ enviado }) => { if (!killedAt && enviado >= 8 * MB) killedAt = enviado; },
   });
   while (!killedAt) await sleep(5);
   await stopServer();
@@ -149,18 +157,38 @@ try {
     && troca.status === 303 && troca.headers.get('location') === `/clientes/${b.id}` && es.includes('lang="es-ES"'));
 
   // 10. Helper servido publicamente.
+  const leaks = [];
+  for (const lang of ['en', 'es']) {
+    for (const p of ['/', `/clientes/${b.id}`, `/clientes/${a.id}`]) leaks.push(...ptLeaks(await (await panel(p, { headers: { cookie: `${cookie}; lang=${lang}` } })).text()).map((w) => `${lang} ${p}: ${w}`));
+    leaks.push(...ptLeaks(await (await fetch(`${BASE}/login`, { headers: { cookie: `lang=${lang}` } })).text()).map((w) => `${lang} /login: ${w}`));
+  }
+  const detects = ptLeaks(await (await panel(`/clientes/${a.id}`, { headers: { cookie: `${cookie}; lang=pt` } })).text()).length > 0; // o detector acha português de verdade
+  check('nenhum texto em português nas páginas em inglês e espanhol', detects && leaks.length === 0, detects ? leaks.slice(0, 8).join(' | ') : 'detector não achou nada nem em português');
+
   check('helper público em /cliente/enviar-backup.mjs', (await fetch(`${BASE}/cliente/enviar-backup.mjs`)).status === 200);
 
   // 11. Limite de login: 10 erros e a 11ª tentativa é bloqueada.
   let last;
   for (let i = 0; i < 11; i++) last = await fetch(`${BASE}/login`, { method: 'POST', body: new URLSearchParams({ password: 'errada' }) });
   check('11ª senha errada seguida é bloqueada (429)', last.status === 429);
+  const spoof = await fetch(`${BASE}/login`, { method: 'POST', headers: { 'x-forwarded-for': '203.0.113.9' }, body: new URLSearchParams({ password: 'errada' }) });
+  check('X-Forwarded-For inventado não escapa do bloqueio', spoof.status === 429);
 
   // 12. POST de outro site é recusado.
   const csrf = await panel(`/clientes/${b.id}/excluir`, { method: 'POST', headers: { origin: 'https://site-malicioso.example' }, body: new URLSearchParams({ confirm: b.id }) });
   check('formulário vindo de outro site é recusado (403)', csrf.status === 403);
+  const own = await panel('/clientes', { method: 'POST', headers: { origin: new URL(BASE).origin }, body: new URLSearchParams({ name: 'Pelo navegador', keep: '3' }) });
+  check('formulário do próprio painel, com Origin, é aceito', own.status === 303, `HTTP ${own.status}`);
 
-  // 13. Só no Docker: o HEALTHCHECK da imagem marca o contêiner como saudável.
+  // 13. Atrás do proxy com HTTPS: cookie Secure, HSTS e endereço público no prompt.
+  if (PROXY) {
+    const lr = await fetch(`${BASE}/login`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ password: PASS }) });
+    check('cookie de login sai com Secure atrás do proxy', /;\s*Secure/i.test(lr.headers.get('set-cookie') || ''));
+    check('HSTS ligado atrás do proxy', /max-age=\d+/.test((await panel('/')).headers.get('strict-transport-security') || ''));
+    check('prompt do cliente usa o endereço público', (await (await panel(`/clientes/${b.id}`)).text()).includes(`- URL: ${PROXY}`));
+  }
+
+  // 14. Só no Docker: o HEALTHCHECK da imagem marca o contêiner como saudável.
   if (IMAGE) {
     let health = '';
     for (let i = 0; i < 90 && health !== 'healthy'; i++) { health = docker('inspect', '-f', '{{.State.Health.Status}}', container); if (health !== 'healthy') await sleep(1000); }

@@ -483,3 +483,26 @@ test('gravar JSON enquanto outro lê o mesmo arquivo não falha (Windows dá EPE
   }
   assert.deepEqual(await store.readJson(file), { n: 300 });
 });
+
+test('limpeza apaga uploads abandonados e mantém os recentes', async () => {
+  const { cleanupStaleUploads } = await import('../src/uploads.js');
+  const { token } = await store.createClient({ name: 'Cliente Limpeza', keep: 2 });
+  const start = async () => (await fetch(`${base}/api/uploads`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: 'x.bin', size: 10 }),
+  })).json();
+  const velho = await start();
+  const novo = await start();
+  const info = path.join(dataDir, 'tmp', `${velho.id}.json`);
+  const dados = JSON.parse(await fs.readFile(info, 'utf8'));
+  await fs.writeFile(info, JSON.stringify({ ...dados, updatedAt: new Date(Date.now() - 49 * 3600_000).toISOString() }));
+  const direto = path.join(dataDir, 'tmp', 'direto-abandonado.part');
+  await fs.writeFile(direto, 'resto');
+  const antigo = new Date(Date.now() - 49 * 3600_000);
+  await fs.utimes(direto, antigo, antigo);
+
+  await cleanupStaleUploads();
+  const sobra = await fs.readdir(path.join(dataDir, 'tmp'));
+  assert.ok(!sobra.some((f) => f.startsWith(velho.id)), 'upload de 49 h atrás devia sumir');
+  assert.ok(!sobra.includes('direto-abandonado.part'), 'resto de upload direto devia sumir');
+  assert.ok(sobra.includes(`${novo.id}.json`) && sobra.includes(`${novo.id}.part`), 'upload recente devia ficar');
+});

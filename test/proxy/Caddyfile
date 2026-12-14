@@ -1,0 +1,4 @@
+# Igual ao README ("Publicando com HTTPS"), com localhost no lugar do domínio e a porta do teste (3917).
+localhost {
+    reverse_proxy 127.0.0.1:3917
+}

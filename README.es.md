@@ -287,11 +287,14 @@ Para hacer backup del propio cofre, copia el `DATA_DIR` y guarda el `SESSION_SEC
 ADMIN_PASSWORD=clave-de-prueba npm run dev   # http://localhost:3000, datos en ./data
 npm test       # pruebas rápidas
 npm run e2e    # de punta a punta: servidor real, subida de 32 MB, caída a mitad de la subida y retención
+npm run carga  # 15 sistemas a la vez con la conexión cayéndose y un archivo de 1 GB
 ```
+
+`npm run navegadores` usa el panel en Chromium, Firefox y WebKit (el motor de Safari) y revisa la accesibilidad. Necesita Playwright, que no es dependencia del proyecto: `npm i --no-save playwright axe-core && npx playwright install`.
 
 En PowerShell: `$env:ADMIN_PASSWORD="clave-de-prueba"; npm run dev`.
 
-El código está en `src/`: `server.js` (rutas), `uploads.js` (subida en partes), `verify.js` (sha256 y retención), `store.js` (clientes y disco), `ui.js` (pantallas renderizadas en el servidor, sin framework) e `i18n.js` (traducciones al inglés y al español; la clave es el texto en portugués). Las imágenes del README salen de `npm run screenshots`, que usa datos de ejemplo y necesita Chrome. En cada push y pull request, GitHub Actions corre las pruebas y la prueba de punta a punta en Linux y Windows (Node 22 y 24), levanta Docker Compose como en esta página y repite la prueba de punta a punta dentro de la imagen Docker. Las contribuciones son bienvenidas: abre un issue o un pull request.
+El código está en `src/`: `server.js` (rutas), `uploads.js` (subida en partes), `verify.js` (sha256 y retención), `store.js` (clientes y disco), `ui.js` (pantallas renderizadas en el servidor, sin framework) e `i18n.js` (traducciones al inglés y al español; la clave es el texto en portugués). Las imágenes del README salen de `npm run screenshots`, que usa datos de ejemplo y necesita Chrome. En cada push y pull request, GitHub Actions corre las pruebas y la prueba de punta a punta en Linux y Windows (Node 22 y 24), levanta Docker Compose como en esta página y repite la prueba de punta a punta dentro de la imagen Docker y detrás de Caddy, Nginx y Traefik con HTTPS, usando las configuraciones de esta página. También corre la prueba de carga y los tres navegadores. Las contribuciones son bienvenidas: abre un issue o un pull request.
 
 ## Licencia
 

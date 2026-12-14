@@ -286,11 +286,14 @@ Para fazer backup do próprio cofre, copie o `DATA_DIR` e guarde o `SESSION_SECR
 ADMIN_PASSWORD=senha-de-teste npm run dev   # http://localhost:3000, dados em ./data
 npm test       # testes rápidos
 npm run e2e    # ponta a ponta: servidor real, envio de 32 MB, queda no meio do envio e retenção
+npm run carga  # 15 sistemas ao mesmo tempo com a conexão caindo e um arquivo de 1 GB
 ```
+
+`npm run navegadores` usa o painel no Chromium, no Firefox e no WebKit (o motor do Safari) e confere a acessibilidade. Ele precisa do Playwright, que não é dependência do projeto: `npm i --no-save playwright axe-core && npx playwright install`.
 
 No PowerShell: `$env:ADMIN_PASSWORD="senha-de-teste"; npm run dev`.
 
-O código fica em `src/`: `server.js` (rotas), `uploads.js` (upload em pedaços), `verify.js` (sha256 e retenção), `store.js` (clientes e disco), `ui.js` (telas renderizadas no servidor, sem framework) e `i18n.js` (traduções para inglês e espanhol; a chave é o texto em português). As imagens do README saem de `npm run screenshots`, que usa dados de exemplo e precisa do Chrome. A cada push e pull request, o GitHub Actions roda os testes e o ponta a ponta em Linux e Windows (Node 22 e 24), sobe o Docker Compose como nesta página e repete o ponta a ponta dentro da imagem Docker. Contribuições são bem-vindas: abra uma issue ou um pull request.
+O código fica em `src/`: `server.js` (rotas), `uploads.js` (upload em pedaços), `verify.js` (sha256 e retenção), `store.js` (clientes e disco), `ui.js` (telas renderizadas no servidor, sem framework) e `i18n.js` (traduções para inglês e espanhol; a chave é o texto em português). As imagens do README saem de `npm run screenshots`, que usa dados de exemplo e precisa do Chrome. A cada push e pull request, o GitHub Actions roda os testes e o ponta a ponta em Linux e Windows (Node 22 e 24), sobe o Docker Compose como nesta página e repete o ponta a ponta dentro da imagem Docker e atrás do Caddy, do Nginx e do Traefik com HTTPS, usando as configurações desta página. Também roda a carga e os três navegadores. Contribuições são bem-vindas: abra uma issue ou um pull request.
 
 ## Licença
 
