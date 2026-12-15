@@ -64,7 +64,11 @@ async function createClient(name, keep) {
 const metas = async (id) => {
   const dir = path.join(DATA, 'backups', id);
   const out = [];
-  for (const f of await fsp.readdir(dir)) if (f.endsWith('.meta.json')) out.push({ file: f.slice(0, -10), ...JSON.parse(await fsp.readFile(path.join(dir, f), 'utf8')) });
+  for (const f of await fsp.readdir(dir)) {
+    if (!f.endsWith('.meta.json')) continue;
+    // A retenção pode apagar o arquivo entre o readdir e a leitura: sumiu, não conta.
+    try { out.push({ file: f.slice(0, -10), ...JSON.parse(await fsp.readFile(path.join(dir, f), 'utf8')) }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  }
   return out;
 };
 async function waitVerified(id, n) {
